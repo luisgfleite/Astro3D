@@ -214,6 +214,7 @@ impl Renderer {
             w * h
         ];
         let mut shadows = vec![];
+        let worlds = scene.worlds(frame);
         self.cache.truncate(scene.objects.len());
         for (index, obj) in scene.objects.iter().enumerate() {
             if self.cache.len() <= index {
@@ -225,11 +226,16 @@ impl Renderer {
                 *prev = obj.clone();
             }
             prev.hidden = obj.hidden;
-            if obj.hidden {
+            if obj.hidden || m.faces.is_empty() {
                 continue;
             }
-            let pose = obj.at(frame);
-            let transform = pose.matrix();
+            let deformed;
+            let (m, transform) = if let Some(skin) = &obj.skin {
+                deformed = skin.deform(m, &worlds);
+                (&deformed, glam::Mat4::IDENTITY)
+            } else {
+                (&*m, worlds[index])
+            };
             let normal = Mat3::from_cols(view.right, view.up, view.back).transpose()
                 * Mat3::from_mat4(transform).inverse().transpose();
             let mut lo = Vec3::splat(f32::INFINITY);

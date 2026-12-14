@@ -19,6 +19,7 @@ pub enum Shape {
     Knot,
     Plane,
     Mesh,
+    Group,
 }
 impl Shape {
     pub const BUILTINS: [Self; 7] = [
@@ -40,6 +41,7 @@ impl Shape {
             Self::Knot => "Nó",
             Self::Plane => "Plano",
             Self::Mesh => "Malha",
+            Self::Group => "Grupo",
         }
     }
 }
@@ -75,7 +77,7 @@ impl Mesh {
             |(lo, hi), &p| (lo.min(p), hi.max(p)),
         )
     }
-    fn normals(&mut self) {
+    pub(crate) fn normals(&mut self) {
         self.normals = vec![Vec3::ZERO; self.vertices.len()];
         for &f in &self.faces {
             let [a, b, c] = f.map(|i| self.vertices[i as usize]);
@@ -127,6 +129,7 @@ impl Mesh {
         let n = o.segments;
         let r = o.thickness;
         match o.shape {
+            Shape::Group => return m,
             Shape::Mesh => m = o.mesh.as_deref().unwrap().clone(),
             Shape::Cube | Shape::Plane => {
                 let steps = if o.twist == 0. { 1 } else { n };

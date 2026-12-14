@@ -1,7 +1,11 @@
 pub mod export;
 pub mod extrude;
+mod fbx;
+pub mod interchange;
 pub mod mesh;
 pub mod render;
+pub mod rig;
+pub mod roblox;
 pub mod scene;
 use anyhow::{Context, Result, ensure};
 pub use scene::{Object, Scene};
@@ -54,12 +58,22 @@ pub fn frame_all(scene: &mut Scene, at: f32, selection: Option<usize>) {
     use glam::Vec3;
     let mut lo = Vec3::splat(f32::INFINITY);
     let mut hi = -lo;
+    let worlds = scene.worlds(at);
     for (i, o) in scene.objects.iter().enumerate() {
         if o.hidden || selection.is_some_and(|j| i != j) {
             continue;
         }
-        let transform = o.at(at).matrix();
-        for v in mesh::Mesh::generate(o).vertices {
+        if o.shape == mesh::Shape::Group && (!o.joint || selection.is_some()) {
+            if selection.is_some() {
+                scene.camera.target = worlds[i].w_axis.truncate();
+            }
+            continue;
+        }
+        let (mut m, transform) = scene.geometry(i, &worlds);
+        if o.joint && m.vertices.is_empty() {
+            m.vertices.push(Vec3::ZERO);
+        }
+        for v in m.vertices {
             let p = transform.transform_point3(v);
             lo = lo.min(p);
             hi = hi.max(p);

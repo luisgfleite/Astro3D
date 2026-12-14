@@ -217,7 +217,7 @@ impl Studio {
                                 icon(
                                     &p,
                                     pos2(row.left() + 23., mid),
-                                    shape_icon(o.shape),
+                                    if o.joint { "key" } else { shape_icon(o.shape) },
                                     15.,
                                     gray(if active { 240 } else { 160 }),
                                 );

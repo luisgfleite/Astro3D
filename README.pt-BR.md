@@ -1,17 +1,44 @@
 # Astro3D
 
-**[Baixar para Windows x64](https://github.com/luisgfleite/Astro3D/releases/download/v0.1.0/Astro3D-0.1.0-windows-x64.zip)** · [Versão v0.1.0](https://github.com/luisgfleite/Astro3D/releases/tag/v0.1.0) · [Read in English](README.md)
+**[Baixar para Windows x64](https://github.com/luisgfleite/Astro3D/releases/download/v0.2.0/Astro3D-0.2.0-windows-x64.zip)** · [Versão v0.2.0](https://github.com/luisgfleite/Astro3D/releases/tag/v0.2.0) · [Read in English](README.md)
 
-Astro3D é um editor 3D monocromático feito em Rust. Monte um modelo com primitivas, edite as formas no visor e anime posição, rotação e escala na linha do tempo. Você pode usar o aplicativo, automatizar o fluxo pelo terminal ou conectar um agente via MCP.
+Astro3D é um editor 3D monocromático feito em Rust. Monte um modelo com primitivas, edite as formas no visor e anime objetos e personagens com esqueleto na linha do tempo. Você pode usar o aplicativo, automatizar o fluxo pelo terminal ou conectar um agente via MCP.
 
 ![Astro3D com a escultura cromada da cena Orbital, o painel de propriedades e a linha do tempo](docs/editor.png)
 
 ## Comece no Windows
 
-1. Baixe e extraia o ZIP. Ele inclui o editor, a CLI, duas cenas editáveis e um GLB animado. O pacote é portátil para Windows x64 e roda sem instalar Rust.
+1. Baixe e extraia o ZIP. Ele inclui o editor, a CLI, cenas editáveis, um GLB com esqueleto e uma animação para Roblox. O pacote é portátil para Windows x64 e roda sem instalar Rust.
 2. Abra **astro3d.exe**. A cena **Orbital** já vem carregada. Pressione **Espaço** para assistir à animação de cinco segundos.
 3. Arraste com o botão direito para orbitar, use **Shift + botão direito** para deslocar a vista e gire a roda do mouse para aproximar ou afastar. Clique no visor ou no painel **Cena** para selecionar um objeto.
 4. Use **Arquivo → Abrir…** para explorar [turn.astro](examples/turn.astro), um exemplo simples de giro, ou [orbital.astro](examples/orbital.astro), o projeto completo da demonstração.
+
+## Anime um rig
+
+![Astro3D com a hierarquia de ossos e a animação de um R15 acenando](docs/rig.png)
+
+1. Em **Arquivo → Abrir…**, escolha [reed.glb](examples/reed.glb) para testar três ossos com pesos compartilhados ou [wave.astro](examples/wave.astro) para editar um aceno de dois segundos em R15. **Arquivo → Importar…** adiciona o arquivo à cena atual e converte as chaves para o FPS da cena.
+2. Pressione **B** para mostrar ou ocultar os ossos. Clique numa junta no visor ou selecione o osso em **Cena**. Escolha um quadro, pressione **R**, depois **X**, **Y** ou **Z**, e arraste. Cada alteração de pose cria uma chave automaticamente. A seta em **Pose local** restaura a pose de repouso no quadro atual.
+3. Pressione **Espaço** para assistir e **Ctrl+S** para salvar um projeto editável `.astro`. Em **Exportar → Cena e rig**, gere um GLB com o esqueleto, a malha, os pesos e a animação.
+4. Para usar o movimento em outra cópia do mesmo rig, escolha **Rig → Aplicar animação ao rig…**. A ação substitui as chaves dos ossos e mantém a geometria de destino. Os nomes, a hierarquia e as poses locais de repouso precisam corresponder. **Ctrl+Z** desfaz a troca. Se o arquivo tiver vários clipes, ajuste **Rig → Índice do clipe** antes de abrir ou aplicar a animação. O primeiro clipe é 0.
+
+### Roblox Studio
+
+Comece em **Arquivo → Novo projeto** e escolha **Rig → Adicionar Roblox R15** ou **R6**. Também dá para abrir um rig salvo pelo Studio em `.rbxm` ou `.rbxmx`. O visor representa as partes com caixas nas dimensões do modelo e usa os pivôs de Motor6D ou AnimationConstraint. Um KeyframeSequence avulso de R6 ou R15 abre no rig integrado. Para juntas personalizadas, abra primeiro o modelo e aplique o clipe.
+
+Escolha **Exportar → Animação Roblox**. O arquivo contém um KeyframeSequence com a hierarquia de poses. No Studio, clique com o botão direito na pasta **AnimSaves** do rig correspondente e escolha **Insert From File**. Se a pasta ainda não existir, salve uma animação pelo Animation Editor para criá-la. Acesse **⋯ → Load → Astro3D** para ver o clipe e publique pelo Studio para obter o ID da animação. Consulte o [guia de importação do Roblox](https://create.roblox.com/docs/education/build-it-play-it-island-of-move/sharing-animations).
+
+### Comandos para rigs
+
+```powershell
+$cli = ".\astro-cli.exe"
+& $cli import examples/reed.glb reed.astro
+& $cli export reed.astro reed.gltf
+& $cli rig r15 rig.astro
+& $cli export examples/wave.astro wave.rbxm
+& $cli apply rig.astro wave.rbxm animated.astro
+& $cli export animated.astro animated.glb
+```
 
 ## Modele e anime seu primeiro cubo
 
@@ -41,7 +68,9 @@ Para mudar o formato do cubo, pressione **E** e arraste uma face na vertical. A 
 | Formato | Para que serve |
 | --- | --- |
 | **ASTRO** | Salvar um projeto JSON editável com objetos, malhas, câmera e chaves |
-| **GLB** | Exportar geometria 3D, materiais e animações de posição, rotação e escala |
+| **GLB / glTF 2.0** | Importar e exportar malhas trianguladas, esqueletos, pesos e um clipe selecionado. A exportação incorpora os dados no arquivo |
+| **FBX** | Importar e exportar com o Blender em segundo plano. Testado no Blender 5.2. Se necessário, defina `ASTRO3D_BLENDER` com o caminho do executável |
+| **RBXM / RBXMX** | Abrir rig ou KeyframeSequence e exportar animação para um rig compatível |
 | **GIF** | Exportar um loop de 800 × 500, com até 100 quadros por segundo |
 | **PNG** | Exportar uma imagem de 1920 × 1080 pelo editor ou escolher a resolução na CLI |
 | **OBJ** | Importar uma malha ou exportar a pose atual |
@@ -89,8 +118,10 @@ cargo build --release --locked
 
 Use `cargo test --release --locked` para rodar os testes. O aplicativo foi validado no Windows x64. O rasterizador 3D roda na CPU e a janela usa OpenGL.
 
-## Escopo da versão 0.1
+## Limites da versão 0.2
 
-O editor anima posição, rotação e escala de objetos independentes. Rigging esquelético, escultura por pincéis, animação de vértices, texturas e importação de GLB estão fora do escopo da v0.1. Extrudar faces em malhas complexas pode gerar autointerseções.
+O editor trabalha com rigs prontos. Aceita até quatro influências por vértice, escalas positivas e um clipe ativo por vez, amostrado nos quadros da cena. Mantenha os buffers locais do glTF na pasta do modelo. A importação usa materiais monocromáticos. Texturas, morph targets, restrições, controles de cinemática inversa, pintura de pesos e adaptação automática entre esqueletos diferentes ficam fora desta versão.
+
+A exportação para Roblox gera poses de um rig por arquivo e não aceita escala animada. Use GLB ou FBX para transferir a geometria. Guarde o original para conservar curvas editáveis, marcadores e outros dados específicos da ferramenta de origem.
 
 [Relatar um problema](https://github.com/luisgfleite/Astro3D/issues/new) · [Histórico de versões](https://github.com/luisgfleite/Astro3D/releases)

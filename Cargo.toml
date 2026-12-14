@@ -1,6 +1,6 @@
 [package]
 name = "astro3d"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 description = "Monochrome desktop 3D modeling, animation and headless rendering"
 publish = false
@@ -19,9 +19,11 @@ serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
 tobj = "4"
 tempfile = "3"
+rbx_dom_weak = "4.2.0"
+rbx_binary = "3.0.1"
+rbx_xml = "3.0.1"
 
-[dev-dependencies]
-gltf = { version = "1.4", default-features = false, features = ["utils", "names"] }
+gltf = { version = "1.4", default-features = false, features = ["utils", "names", "extras"] }
 
 [profile.dev]
 opt-level = 2

@@ -21,6 +21,18 @@ impl Default for Pose {
     }
 }
 impl Pose {
+    pub fn from_matrix(m: Mat4) -> Self {
+        let (scale, q, position) = m.to_scale_rotation_translation();
+        Self {
+            position,
+            rotation: Self::angles(q),
+            scale,
+        }
+    }
+    pub fn angles(q: Quat) -> Vec3 {
+        let (y, x, z) = q.normalize().to_euler(EulerRot::YXZ);
+        Vec3::new(x, y, z) * (180. / std::f32::consts::PI)
+    }
     pub fn quat(self) -> Quat {
         let r = self.rotation * std::f32::consts::PI / 180.;
         Quat::from_euler(EulerRot::YXZ, r.y, r.x, r.z)
@@ -69,6 +81,12 @@ impl Curve {
 pub struct Object {
     pub name: String,
     pub shape: Shape,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub parent: Option<usize>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub joint: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub skin: Option<Arc<crate::rig::Skin>>,
     pub pose: Pose,
     pub keys: BTreeMap<u32, Pose>,
     pub curve: Curve,
@@ -87,6 +105,9 @@ impl Default for Object {
         Self {
             name: "Cubo".into(),
             shape: Shape::Cube,
+            parent: None,
+            joint: false,
+            skin: None,
             pose: Pose::default(),
             keys: BTreeMap::new(),
             curve: Curve::Linear,
@@ -120,14 +141,24 @@ impl Object {
                     Curve::Step => 0.,
                     Curve::Smooth => t * t * (3. - 2. * t),
                 };
-                one.lerp(two, t)
+                if t == 0. {
+                    return one;
+                }
+                let mut p = one.lerp(two, t);
+                if self.joint {
+                    p.rotation = Pose::angles(one.quat().slerp(two.quat(), t));
+                }
+                p
             }
             (Some((_, &p)), _) | (_, Some((_, &p))) => p,
             _ => self.pose,
         }
     }
     pub fn edit(&mut self, frame: u32, pose: Pose, auto: bool) {
-        if auto || !self.keys.is_empty() {
+        if self.joint && frame > 0 && self.keys.is_empty() {
+            self.keys.insert(0, self.pose);
+        }
+        if self.joint || auto || !self.keys.is_empty() {
             self.keys.insert(frame, pose);
         } else {
             self.pose = pose;
@@ -136,6 +167,7 @@ impl Object {
     pub fn remove_key(&mut self, frame: u32) {
         if let Some(p) = self.keys.remove(&frame)
             && self.keys.is_empty()
+            && !self.joint
         {
             self.pose = p;
         }
@@ -290,6 +322,7 @@ impl Scene {
             "Câmera inválida"
         );
         ensure!(self.objects.len() <= 1024, "Limite de 1024 objetos");
+        self.validate_rig()?;
         for o in &self.objects {
             o.validate(self.end)?;
         }

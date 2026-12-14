@@ -1,6 +1,6 @@
 use anyhow::{Context, Result, ensure};
 use astro3d::{
-    Scene, export, frame_all, import,
+    Scene, export, interchange,
     mesh::Mesh,
     render::{Options, Renderer},
 };
@@ -11,11 +11,13 @@ mod mcp;
 
 const HELP: &str = r#"Astro3D   /   CLI
   astro-cli demo cena.astro
-  astro-cli import entrada.obj|entrada.forma cena.astro
+  astro-cli import entrada.obj|forma|glb|gltf|fbx|rbxm|rbxmx cena.astro [clipe=0]
+  astro-cli rig r15|r6 cena.astro
+  astro-cli apply cena.astro clipe.glb|gltf|fbx|astro|rbxm|rbxmx saida.astro [clipe=0]
   astro-cli inspect cena.astro
   astro-cli render cena.astro imagem.png [quadro] [largura altura]
   astro-cli sequence cena.astro pasta [largura altura]
-  astro-cli export cena.astro cena.glb|pose.obj|loop.gif [quadro]
+  astro-cli export cena.astro cena.glb|gltf|fbx|rbxm|rbxmx|pose.obj|loop.gif [quadro]
   astro-cli mcp pasta-de-saida
 
 Use - no lugar do projeto de entrada para ler JSON via stdin."#;
@@ -38,13 +40,14 @@ fn main() -> Result<()> {
         }
         "demo" => return Scene::demo().save(Path::new(arg(1)?)),
         "mcp" => return mcp::serve(Path::new(arg(1)?)),
+        "rig" => return astro3d::roblox::template(arg(1)?)?.save(Path::new(arg(2)?)),
+        "apply" => {
+            let mut scene = Scene::load(Path::new(arg(1)?))?;
+            interchange::apply_clip(Path::new(arg(2)?), &mut scene, num(4, 0)?)?;
+            return scene.save(Path::new(arg(3)?));
+        }
         "import" => {
-            let mut s = Scene {
-                objects: import(Path::new(arg(1)?))?,
-                ..Default::default()
-            };
-            frame_all(&mut s, 0., None);
-            return s.save(Path::new(arg(2)?));
+            return interchange::open(Path::new(arg(1)?), num(3, 0)?)?.save(Path::new(arg(2)?));
         }
         _ => {}
     }
@@ -57,7 +60,7 @@ fn main() -> Result<()> {
     if cmd == "inspect" {
         let objects:Vec<_>=scene.objects.iter().map(|o|{
             let m=Mesh::generate(o);
-            json!({"object":o.name,"shape":o.shape,"keys":o.keys.keys().collect::<Vec<_>>(),"vertices":m.vertices.len(),"triangles":m.faces.len(),"local_bounds":m.bounds(),"visible":!o.hidden})
+            json!({"object":o.name,"shape":o.shape,"joint":o.joint,"parent":o.parent,"skin":o.skin.as_ref().map(|s|&s.joints),"keys":o.keys.keys().collect::<Vec<_>>(),"vertices":m.vertices.len(),"triangles":m.faces.len(),"local_bounds":(!m.vertices.is_empty()).then(||m.bounds()),"visible":!o.hidden})
         }).collect();
         println!(
             "{}",
@@ -74,10 +77,10 @@ fn main() -> Result<()> {
     ensure!(frame <= scene.end as usize, "Quadro fora do intervalo");
     match cmd {
         "export" => match out.extension().and_then(|s| s.to_str()) {
-            Some("glb") => export::glb(&scene, out),
+            Some("glb" | "gltf" | "fbx" | "rbxm" | "rbxmx") => interchange::write(&scene, out),
             Some("obj") => export::obj(&scene, frame as f32, out),
             Some("gif") => export::animated_gif(&scene, out, |_| true),
-            _ => anyhow::bail!("Use .glb, .obj ou .gif"),
+            _ => anyhow::bail!("Use .glb, .gltf, .fbx, .rbxm, .rbxmx, .obj ou .gif"),
         },
         "render" | "sequence" => {
             let (w, h) = (num(index, 1280)?, num(index + 1, 720)?);

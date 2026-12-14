@@ -39,6 +39,10 @@ enum Action {
 #[derive(Clone, Copy)]
 enum Format {
     Glb,
+    Gltf,
+    Fbx,
+    Rbxm,
+    Rbxmx,
     Gif,
     Obj,
     Png,
@@ -66,6 +70,8 @@ struct Studio {
     redraw: bool,
     mode: Mode,
     grid: bool,
+    bones: bool,
+    clip_index: usize,
     tool: Tool,
     axis: Option<usize>,
     drag_axis: Option<usize>,
@@ -90,23 +96,30 @@ impl Studio {
         let mut scene = Scene::demo();
         let mut err = None;
         let mut name = "Orbital.astro".to_string();
-        if let Some(a) = arg {
-            if a == "--screenshot" {
-                screenshot = args.next().map(PathBuf::from);
-            } else {
-                let file = PathBuf::from(a);
-                match Scene::load(&file) {
-                    Ok(s) => {
-                        name = file
-                            .file_name()
-                            .unwrap_or_default()
-                            .to_string_lossy()
-                            .into_owned();
-                        scene = s;
+        let file = if arg.as_deref() == Some(std::ffi::OsStr::new("--screenshot")) {
+            screenshot = args.next().map(PathBuf::from);
+            args.next()
+        } else {
+            arg
+        };
+        if let Some(file) = file.map(PathBuf::from) {
+            match astro3d::interchange::open(&file, 0) {
+                Ok(s) => {
+                    name = file
+                        .with_extension("astro")
+                        .file_name()
+                        .unwrap_or_default()
+                        .to_string_lossy()
+                        .into_owned();
+                    scene = s;
+                    if matches!(
+                        astro3d::interchange::extension(&file).as_str(),
+                        "astro" | "json"
+                    ) {
                         path = Some(file);
                     }
-                    Err(e) => err = Some((format!("{e:#}"), Instant::now())),
                 }
+                Err(e) => err = Some((format!("{e:#}"), Instant::now())),
             }
         }
         Self {
@@ -128,6 +141,8 @@ impl Studio {
             redraw: true,
             mode: Mode::Solid,
             grid: true,
+            bones: true,
+            clip_index: 0,
             tool: Tool::Select,
             axis: None,
             drag_axis: None,
@@ -213,6 +228,10 @@ impl Studio {
     fn duplicate(&mut self) {
         if let Some(i) = self.selected {
             let mut obj = self.scene.objects[i].clone();
+            if obj.joint || obj.skin.is_some() {
+                self.notify("Para duplicar o rig completo, importe o arquivo de novo");
+                return;
+            }
             obj.pose.position.x += 0.5;
             for key in obj.keys.values_mut() {
                 key.position.x += 0.5;
@@ -222,7 +241,11 @@ impl Studio {
     }
     fn delete(&mut self) {
         if let Some(i) = self.selected.take() {
-            self.scene.objects.remove(i);
+            if let Err(e) = self.scene.remove_object(i) {
+                self.selected = Some(i);
+                self.notify(e.to_string());
+                return;
+            }
             self.selected = self.scene.objects.len().checked_sub(1).map(|j| i.min(j));
         }
     }
@@ -255,12 +278,17 @@ impl Studio {
             Action::Demo => (Scene::demo(), None, "Orbital.astro".into()),
             Action::Open => {
                 let Some(file) = rfd::FileDialog::new()
-                    .add_filter("Astro3D", &["astro", "json"])
+                    .add_filter(
+                        "Projetos, rigs e animações",
+                        &[
+                            "astro", "json", "glb", "gltf", "fbx", "rbxm", "rbxmx", "obj", "forma",
+                        ],
+                    )
                     .pick_file()
                 else {
                     return;
                 };
-                let s = match Scene::load(&file) {
+                let s = match astro3d::interchange::open(&file, self.clip_index) {
                     Ok(s) => s,
                     Err(e) => {
                         self.notify(format!("{e:#}"));
@@ -268,11 +296,16 @@ impl Studio {
                     }
                 };
                 let n = file
+                    .with_extension("astro")
                     .file_name()
                     .unwrap_or_default()
                     .to_string_lossy()
                     .into_owned();
-                (s, Some(file), n)
+                let project = matches!(
+                    astro3d::interchange::extension(&file).as_str(),
+                    "astro" | "json"
+                );
+                (s, project.then_some(file), n)
             }
         };
         self.name = name;
@@ -318,33 +351,59 @@ impl Studio {
             }
         }
     }
-    fn import(&mut self) {
-        self.playing = false;
-        let Some(path) = rfd::FileDialog::new()
-            .add_filter("Malha ou script local do Sculta", &["obj", "forma"])
-            .pick_file()
-        else {
-            return;
-        };
-        match astro3d::import(&path) {
-            Ok(objects) => {
-                if objects.len() + self.scene.objects.len() > 1024 {
-                    self.notify("Muitos objetos");
-                    return;
-                }
-                for obj in objects {
-                    self.add(obj);
-                }
-                frame_all(&mut self.scene, self.frame, None);
+    fn insert_scene(&mut self, incoming: anyhow::Result<Scene>) {
+        match incoming.and_then(|s| self.scene.merge(s)) {
+            Ok(i) => {
+                self.selected = (i < self.scene.objects.len()).then_some(i);
+                self.seek(0);
+                self.tool = Tool::Select;
+                self.bones = true;
+                frame_all(&mut self.scene, 0., None);
                 self.notify("Importação concluída");
             }
             Err(e) => self.notify(format!("{e:#}")),
+        }
+    }
+    fn import(&mut self) {
+        self.playing = false;
+        if let Some(path) = rfd::FileDialog::new()
+            .add_filter(
+                "Cena, rig, malha ou script",
+                &[
+                    "glb", "gltf", "fbx", "rbxm", "rbxmx", "astro", "obj", "forma",
+                ],
+            )
+            .pick_file()
+        {
+            self.insert_scene(astro3d::interchange::open(&path, self.clip_index));
+        }
+    }
+    fn apply_clip(&mut self) {
+        self.playing = false;
+        if let Some(path) = rfd::FileDialog::new()
+            .add_filter(
+                "Animação de esqueleto",
+                &["glb", "gltf", "fbx", "astro", "rbxm", "rbxmx"],
+            )
+            .pick_file()
+        {
+            match astro3d::interchange::apply_clip(&path, &mut self.scene, self.clip_index) {
+                Ok(()) => {
+                    self.seek(0);
+                    self.notify("Animação aplicada ao rig");
+                }
+                Err(e) => self.notify(format!("{e:#}")),
+            }
         }
     }
     fn export(&mut self, format: Format) {
         self.seek(self.current());
         let ext = match format {
             Format::Glb => "glb",
+            Format::Gltf => "gltf",
+            Format::Fbx => "fbx",
+            Format::Rbxm => "rbxm",
+            Format::Rbxmx => "rbxmx",
             Format::Gif => "gif",
             Format::Obj => "obj",
             Format::Png => "png",
@@ -369,7 +428,9 @@ impl Studio {
             return;
         }
         let result = match format {
-            Format::Glb => export::glb(&self.scene, &file),
+            Format::Glb | Format::Gltf | Format::Fbx | Format::Rbxm | Format::Rbxmx => {
+                astro3d::interchange::write(&self.scene, &file)
+            }
             Format::Gif => {
                 let scene = self.scene.clone();
                 let progress = Arc::new(AtomicU32::new(0));
@@ -429,6 +490,9 @@ impl Studio {
                 self.duplicate();
             }
             return;
+        }
+        if pressed(Key::B) {
+            self.bones = !self.bones;
         }
         if pressed(Key::Space) {
             self.play();
@@ -536,6 +600,7 @@ impl Studio {
                         ("Roda", "Zoom"),
                         ("Q  G  R  S", "Selecionar, mover, girar e escalar"),
                         ("X  Y  Z", "Fixar ou soltar eixo"),
+                        ("B", "Mostrar ou ocultar ossos"),
                         ("E + arraste vertical", "Extrudar face e converter em malha"),
                         ("F  /  Home", "Enquadrar seleção ou cena"),
                         ("Ctrl + D  /  Del", "Duplicar ou excluir"),

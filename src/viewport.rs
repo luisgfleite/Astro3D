@@ -25,6 +25,8 @@ impl Studio {
                 let r = ui.max_rect();
                 let response = ui.interact(r, Id::new("view"), Sense::click_and_drag());
                 let view = View::new(self.scene.camera, r.width() as usize, r.height() as usize);
+                let worlds=self.scene.worlds(self.frame);
+                let center_of=|i:usize|projection(r,&view,worlds[i].w_axis.truncate());
                 let cam = &mut self.scene.camera;
                 let delta = ui.input(|i| i.pointer.delta());
                 let pan = ui.input(|i| i.modifiers.shift);
@@ -49,10 +51,11 @@ impl Studio {
                 if response.clicked()
                     && let Some(pos) = response.interact_pointer_pos()
                 {
-                    self.selected = self.buffer.pick(
+                    let joint=self.scene.objects.iter().enumerate().filter(|(i,o)|self.bones && o.joint && !o.hidden && center_of(*i).distance(pos)<11.).min_by(|(i,_),(j,_)|center_of(*i).distance(pos).total_cmp(&center_of(*j).distance(pos))).map(|(i,_)|i);
+                    self.selected = joint.or_else(||self.buffer.pick(
                         (pos.x - r.left()) / r.width(),
                         (pos.y - r.top()) / r.height(),
-                    );
+                    ));
                 }
                 if response.drag_started_by(PointerButton::Primary) {
                     self.extrusion=None;
@@ -64,7 +67,7 @@ impl Studio {
                             let obj=&self.scene.objects[i];
                             let mesh=Mesh::generate(obj);
                             let point=glam::Vec2::new(rel.x,rel.y);
-                            if let Some(face)=pick_face(&mesh,&view,obj.at(self.frame).matrix(),point)
+                            if obj.skin.is_none() && let Some(face)=pick_face(&mesh,&view,worlds[i],point)
                                 && let Some(extrusion)=Extrusion::begin(mesh,face){
                                 self.extrusion=Some((i,extrusion,obj.clone(),pos));
                             }
@@ -75,7 +78,7 @@ impl Studio {
                         (self.selected, ui.input(|i| i.pointer.press_origin()))
                     {
                         let center =
-                            projection(r, &view, self.scene.objects[i].at(self.frame).position);
+                            center_of(i);
                         for (index, axis) in axes().into_iter().enumerate() {
                             let tip = center + screen_dir(&view, axis) * 73.;
                             if tip.distance(pos) < 13. {
@@ -93,7 +96,7 @@ impl Studio {
                         let amount=(origin.y-pos.y)/view.scale(self.scene.camera.distance);
                         if amount.abs()<0.0001{*obj=original.clone();}else{op.apply(obj,amount);}
                     }
-                }else if transform && let Some(i) = self.selected {
+                }else if transform && let Some(i) = self.selected && self.scene.objects[i].skin.is_none(){
                     let frame = self.current();
                     self.seek(frame);
                     let obj = &mut self.scene.objects[i];
@@ -105,7 +108,7 @@ impl Studio {
                     let amount = movement.x - movement.y;
                     match self.tool {
                         Tool::Move => {
-                            let scale = view.scale(view.project(pose.position).z);
+                            let scale = view.scale(view.project(worlds[i].w_axis.truncate()).z);
                             let mut d = (movement.x * view.right - movement.y * view.up) / scale;
                             if let Some(a) = self.drag_axis {
                                 let axis = axes()[a];
@@ -117,7 +120,7 @@ impl Studio {
                                         movement.dot(dir) / dir.length_sq()
                                     }) / scale;
                             }
-                            pose.position += d;
+                            pose.position += obj.parent.map_or(d,|p|worlds[p].inverse().transform_vector3(d));
                             pose.position =
                                 pose.position.clamp(Vec3::splat(-1e5), Vec3::splat(1e5));
                         }
@@ -188,13 +191,34 @@ impl Studio {
                     Rect::from_min_max(Pos2::ZERO, pos2(1., 1.)),
                     Color32::WHITE,
                 );
+                if self.bones {
+                    for (i,o) in self.scene.objects.iter().enumerate().filter(|(_,o)|o.joint && !o.hidden){
+                        if let Some(p)=o.parent.filter(|&j|self.scene.objects[j].joint && !self.scene.objects[j].hidden){
+                            let line=[center_of(p),center_of(i)];
+                            let selected=self.selected==Some(i);
+                            painter.line_segment(line,Stroke::new(4_f32,gray(23)));
+                            painter.line_segment(line,Stroke::new(if selected{2.6_f32}else{1.4_f32},gray(if selected{255}else{185})));
+                        }
+                    }
+                    for (i,o) in self.scene.objects.iter().enumerate().filter(|(_,o)|o.joint && !o.hidden){
+                        let selected=self.selected==Some(i);
+                        let pos=center_of(i);
+                        painter.circle(pos,if selected{6.}else{4.},gray(if selected{255}else{27}),Stroke::new(1.5_f32,gray(if selected{20}else{231})));
+                        if selected || response.hover_pos().is_some_and(|p|p.distance(pos)<10.){
+                            let label=painter.layout_no_wrap(o.name.clone(),font(12.),gray(248));
+                            let at=pos+vec2(12.,-label.size().y*0.5);
+                            painter.rect_filled(Rect::from_min_size(at,label.size()).expand(4.),3.,gray(23));
+                            painter.galley(at,label,gray(248));
+                        }
+                    }
+                }
                 if !self.playing
                     && !matches!(self.tool,Tool::Select|Tool::Extrude)
                     && let Some(i) = self.selected
-                    && !self.scene.objects[i].hidden
+                    && !self.scene.objects[i].hidden && self.scene.objects[i].skin.is_none()
                 {
                     let center =
-                        projection(r, &view, self.scene.objects[i].at(self.frame).position);
+                        center_of(i);
                     painter.circle_filled(center, 5., gray(245));
                     for (idx, axis) in axes().into_iter().enumerate() {
                         let dir = screen_dir(&view, axis);

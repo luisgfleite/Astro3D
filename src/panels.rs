@@ -12,14 +12,18 @@ impl Studio {
             }
         }
         ui.separator();
-        if ui.button("Importar OBJ ou .forma…").clicked() {
+        if ui.button("Importar rig ou malha…").clicked() {
             ui.close_menu();
             self.import();
         }
     }
     fn export_menu(&mut self, ui: &mut Ui) {
         for (text, kind) in [
-            ("Cena animada   .glb", Format::Glb),
+            ("Cena e rig   .glb", Format::Glb),
+            ("glTF incorporado   .gltf", Format::Gltf),
+            ("FBX via Blender   .fbx", Format::Fbx),
+            ("Animação Roblox   .rbxm", Format::Rbxm),
+            ("Animação Roblox XML   .rbxmx", Format::Rbxmx),
             ("Animação 800 × 500   .gif", Format::Gif),
             ("Pose atual   .obj", Format::Obj),
             ("Imagem 1920 × 1080   .png", Format::Png),
@@ -98,6 +102,42 @@ impl Studio {
                         }
                     });
                     ui.menu_button("Adicionar", |ui| self.add_menu(ui));
+                    ui.menu_button("Rig", |ui| {
+                        ui.checkbox(&mut self.bones, "Mostrar ossos     B");
+                        ui.separator();
+                        if ui.button("Importar rig…").clicked() {
+                            ui.close_menu();
+                            self.import();
+                        }
+                        ui.horizontal(|ui| {
+                            ui.label("Índice do clipe");
+                            ui.add(DragValue::new(&mut self.clip_index).range(0..=999));
+                        });
+                        ui.separator();
+                        for kind in ["R15", "R6"] {
+                            if ui.button(format!("Adicionar Roblox {kind}")).clicked() {
+                                ui.close_menu();
+                                self.insert_scene(astro3d::roblox::template(kind));
+                            }
+                        }
+                        if ui
+                            .button("Aplicar animação ao rig…")
+                            .on_hover_text("Substitui os quadros dos ossos. Ctrl+Z desfaz.")
+                            .clicked()
+                        {
+                            ui.close_menu();
+                            self.apply_clip();
+                        }
+                        ui.separator();
+                        if ui.button("Exportar rig   .glb").clicked() {
+                            ui.close_menu();
+                            self.export(Format::Glb);
+                        }
+                        if ui.button("Exportar animação   .rbxm").clicked() {
+                            ui.close_menu();
+                            self.export(Format::Rbxm);
+                        }
+                    });
                     if ui.button("Atalhos").clicked() {
                         self.help = true;
                     }
@@ -206,7 +246,16 @@ impl Studio {
                             .max_height(h)
                             .show(ui, |ui| {
                                 ui.spacing_mut().item_spacing.y = 2.;
-                                for (idx, obj) in self.scene.objects.iter_mut().enumerate() {
+                                let worlds=self.scene.worlds(self.frame);
+                                let mut rows=Vec::new();
+                                let mut stack:Vec<_>=self.scene.objects.iter().enumerate().rev().filter(|(_,o)|o.parent.is_none()).map(|(i,_)|(i,0usize)).collect();
+                                while let Some((i,d))=stack.pop(){
+                                    rows.push((i,d));
+                                    stack.extend(self.scene.objects.iter().enumerate().rev().filter(|(_,o)|o.parent==Some(i)).map(|(j,_)|(j,d+1)));
+                                }
+                                for (idx,depth) in rows{
+                                    let obj=&mut self.scene.objects[idx];
+                                    let indent=depth.min(6) as f32*8.;
                                     let selected = self.selected == Some(idx);
                                     let (r, _) = ui.allocate_exact_size(
                                         vec2(ui.available_width(), 30.),
@@ -222,7 +271,7 @@ impl Studio {
                                     }
                                     if btn.double_clicked() {
                                         self.selected = Some(idx);
-                                        self.scene.camera.target = obj.at(self.frame).position;
+                                        self.scene.camera.target = worlds[idx].w_axis.truncate();
                                     }
                                     let p = ui.painter();
                                     if selected || btn.hovered() {
@@ -237,13 +286,13 @@ impl Studio {
                                     });
                                     icon(
                                         p,
-                                        r.left_center() + vec2(16., 0.),
-                                        shape_icon(obj.shape),
+                                        r.left_center() + vec2(16.+indent, 0.),
+                                        if obj.joint{"key"}else{shape_icon(obj.shape)},
                                         17.,
                                         color,
                                     );
                                     let txt = Rect::from_min_max(
-                                        r.min + vec2(33., 0.),
+                                        r.min + vec2(33.+indent, 0.),
                                         r.max - vec2(56., 0.),
                                     );
                                     p.with_clip_rect(txt.intersect(ui.clip_rect())).text(
@@ -320,16 +369,20 @@ impl Studio {
                     });
                     ui.add_space(6.);
                     line(ui);
+                    if let Some(skin)=&o.skin{
+                        ui.label(format!("Malha ligada a {} ossos",skin.joints.len()));
+                        ui.weak("Selecione uma junta para editar a pose.");
+                    }else{
                     ui.horizontal(|ui| {
                         ui.label(
-                            RichText::new("Transformação")
+                            RichText::new(if o.joint{"Pose local"}else{"Transformação"})
                                 .font(bold(13.))
                                 .color(gray(225)),
                         );
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             if tool(ui, "rotate", "Redefinir transformação", false, 24.).clicked()
                             {
-                                pose = Default::default();
+                                pose = if o.joint{o.pose}else{Default::default()};
                                 changed = true;
                             }
                         });
@@ -349,6 +402,12 @@ impl Studio {
                     ui.add_space(2.);
                     line(ui);
                     ui.add_space(3.);
+                    }
+                    if o.joint{
+                        ui.weak("As poses gravam chaves automaticamente. B mostra ou oculta o esqueleto.");
+                    }
+                    if o.shape!=Primitive::Group {
+                    if o.skin.is_none(){
                     ui.label(RichText::new("Geometria").font(bold(13.)).color(gray(229)));
                     if !matches!(
                         o.shape,
@@ -391,6 +450,7 @@ impl Studio {
                     ui.add_space(5.);
                     line(ui);
                     ui.add_space(3.);
+                    }
                     ui.label(RichText::new("Material").font(bold(13.)).color(gray(229)));
                     for (label, val) in [("Tonalidade", &mut o.tone), ("Metálico", &mut o.metal)] {
                         ui.horizontal(|ui| {
@@ -406,6 +466,7 @@ impl Studio {
                     ui.add_space(7.);
                     line(ui);
                     ui.add_space(3.);
+                    }
                     ui.label(RichText::new("Animação").font(bold(13.)).color(gray(229)));
                     ui.horizontal(|ui| {
                         ui.label("Interpolação");

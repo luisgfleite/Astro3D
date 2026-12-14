@@ -1,4 +1,32 @@
 use super::*;
+#[test]
+fn rig_pose_and_undo() {
+    let mut h = Harness::new();
+    h.app.perform(Action::New);
+    h.app.insert_scene(astro3d::roblox::template("R15"));
+    let id = h
+        .app
+        .scene
+        .objects
+        .iter()
+        .position(|o| o.name == "RightLowerArm")
+        .unwrap();
+    h.app.selected = Some(id);
+    h.app.seek(30);
+    h.step(vec![], Modifiers::NONE);
+    h.press(Key::B, Modifiers::NONE);
+    assert!(!h.app.bones);
+    h.press(Key::R, Modifiers::NONE);
+    h.press(Key::Z, Modifiers::NONE);
+    let rest = h.app.scene.objects[id].pose;
+    h.mouse(pos2(500., 410.), pos2(565., 410.));
+    let o = &h.app.scene.objects[id];
+    assert_eq!(o.pose, rest);
+    assert_eq!(o.keys[&0], rest);
+    assert_ne!(o.keys[&30].rotation.z, rest.rotation.z);
+    h.app.restore(false);
+    assert!(h.app.scene.objects[id].keys.is_empty());
+}
 struct Harness {
     app: Studio,
     ctx: Context,

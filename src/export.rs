@@ -12,14 +12,22 @@ use std::{
 
 pub fn obj(scene: &Scene, frame: f32, path: &Path) -> Result<()> {
     ensure!(
-        scene.objects.iter().any(|o| !o.hidden),
+        scene
+            .objects
+            .iter()
+            .any(|o| !o.hidden && o.shape != crate::mesh::Shape::Group),
         "Nenhum objeto visível"
     );
     let mut file = BufWriter::new(File::create(path)?);
+    let worlds = scene.worlds(frame);
     let mut start = 1;
-    for o in scene.objects.iter().filter(|o| !o.hidden) {
-        let mesh = Mesh::generate(o);
-        let m = o.at(frame).matrix();
+    for (i, o) in scene
+        .objects
+        .iter()
+        .enumerate()
+        .filter(|(_, o)| !o.hidden && o.shape != crate::mesh::Shape::Group)
+    {
+        let (mesh, m) = scene.geometry(i, &worlds);
         let n = m.inverse().transpose();
         writeln!(file, "o {}", o.name.replace(char::is_whitespace, "_"))?;
         for v in &mesh.vertices {
@@ -73,42 +81,120 @@ pub fn glb(scene: &Scene, path: &Path) -> Result<()> {
     let mut bin = Binary::default();
     let (mut nodes, mut meshes, mut mats) = (vec![], vec![], vec![]);
     let (mut channels, mut samplers) = (vec![], vec![]);
-    for o in scene.objects.iter().filter(|o| !o.hidden) {
-        let idx = nodes.len();
-        let m = Mesh::generate(o);
-        let pos = bin.append(
-            "VEC3",
-            m.vertices.len(),
-            m.vertices
-                .iter()
-                .flat_map(|v| v.to_array())
-                .map(f32::to_le_bytes),
-            Some(34962),
-        );
-        let (lo, hi) = m.bounds();
-        bin.accessors[pos]["min"] = json!(lo);
-        bin.accessors[pos]["max"] = json!(hi);
-        let normal = bin.append(
-            "VEC3",
-            m.vertices.len(),
-            m.normals
-                .iter()
-                .flat_map(|n| n.try_normalize().unwrap_or(glam::Vec3::Y).to_array())
-                .map(f32::to_le_bytes),
-            Some(34962),
-        );
-        let indices = bin.append(
-            "SCALAR",
-            m.faces.len() * 3,
-            m.faces.iter().flatten().copied().map(u32::to_le_bytes),
-            Some(34963),
-        );
-        let c = o.tone.powf(2.2);
-        mats.push(json!({"name":o.name,"doubleSided":true,"pbrMetallicRoughness":{"baseColorFactor":[c,c,c,1.],"metallicFactor":o.metal,"roughnessFactor":0.62-o.metal*0.4}}));
-        meshes.push(json!({"name":o.name,"primitives":[{"attributes":{"POSITION":pos,"NORMAL":normal},"indices":indices,"material":idx}]}));
-        let p = o.at(0.);
-        nodes.push(json!({"name":o.name,"mesh":idx,"translation":p.position,"rotation":p.quat(),"scale":p.scale}));
-        if o.keys.len() < 2 {
+    let mut skins = vec![];
+    let mut roots = vec![];
+    let mut children = vec![vec![]; scene.objects.len()];
+    let mut keep = vec![false; scene.objects.len()];
+    for (i, o) in scene.objects.iter().enumerate() {
+        if o.hidden {
+            continue;
+        }
+        for j in std::iter::once(i).chain(o.skin.iter().flat_map(|s| s.joints.iter().copied())) {
+            let mut cursor = Some(j);
+            while let Some(k) = cursor {
+                if keep[k] {
+                    break;
+                }
+                keep[k] = true;
+                cursor = scene.objects[k].parent;
+            }
+        }
+    }
+    let mut ids = vec![0; keep.len()];
+    for (id, (i, _)) in keep.iter().enumerate().filter(|(_, k)| **k).enumerate() {
+        ids[i] = id;
+    }
+    for (i, o) in scene.objects.iter().enumerate() {
+        if !keep[i] {
+            continue;
+        }
+        if let Some(j) = o.parent {
+            children[j].push(ids[i]);
+        } else {
+            roots.push(ids[i]);
+        }
+    }
+    for (i, o) in scene.objects.iter().enumerate() {
+        if !keep[i] {
+            continue;
+        }
+        let idx = ids[i];
+        let p = o.pose;
+        let mut node =
+            json!({"name":o.name,"translation":p.position,"rotation":p.quat(),"scale":p.scale});
+        if !children[i].is_empty() {
+            node["children"] = json!(children[i]);
+        }
+        if o.joint {
+            node["extras"] = json!({"astroJoint":true});
+        }
+        if !o.hidden && o.shape != crate::mesh::Shape::Group {
+            let m = Mesh::generate(o);
+            let pos = bin.append(
+                "VEC3",
+                m.vertices.len(),
+                m.vertices
+                    .iter()
+                    .flat_map(|v| v.to_array())
+                    .map(f32::to_le_bytes),
+                Some(34962),
+            );
+            let (lo, hi) = m.bounds();
+            bin.accessors[pos]["min"] = json!(lo);
+            bin.accessors[pos]["max"] = json!(hi);
+            let normal = bin.append(
+                "VEC3",
+                m.vertices.len(),
+                m.normals
+                    .iter()
+                    .flat_map(|n| n.try_normalize().unwrap_or(glam::Vec3::Y).to_array())
+                    .map(f32::to_le_bytes),
+                Some(34962),
+            );
+            let indices = bin.append(
+                "SCALAR",
+                m.faces.len() * 3,
+                m.faces.iter().flatten().copied().map(u32::to_le_bytes),
+                Some(34963),
+            );
+            let c = o.tone.powf(2.2);
+            mats.push(json!({"name":o.name,"doubleSided":true,"pbrMetallicRoughness":{"baseColorFactor":[c,c,c,1.],"metallicFactor":o.metal,"roughnessFactor":0.62-o.metal*0.4}}));
+            let mut attributes = json!({"POSITION":pos,"NORMAL":normal});
+            if let Some(s) = &o.skin {
+                let j = bin.append(
+                    "VEC4",
+                    s.indices.len(),
+                    s.indices
+                        .iter()
+                        .flat_map(|v| [[v[0], v[1]], [v[2], v[3]]])
+                        .map(|[a, b]| (a as u32 | ((b as u32) << 16)).to_le_bytes()),
+                    Some(34962),
+                );
+                bin.accessors[j]["componentType"] = json!(5123);
+                attributes["JOINTS_0"] = json!(j);
+                attributes["WEIGHTS_0"] = json!(bin.append(
+                    "VEC4",
+                    s.weights.len(),
+                    s.weights.iter().flatten().copied().map(f32::to_le_bytes),
+                    Some(34962)
+                ));
+                let bind = bin.append(
+                    "MAT4",
+                    s.joints.len(),
+                    s.inverse_bind
+                        .iter()
+                        .flat_map(|m| m.to_cols_array())
+                        .map(f32::to_le_bytes),
+                    None,
+                );
+                node["skin"] = json!(skins.len());
+                skins.push(json!({"joints":s.joints.iter().map(|&k|ids[k]).collect::<Vec<_>>(),"inverseBindMatrices":bind}));
+            }
+            node["mesh"] = json!(meshes.len());
+            meshes.push(json!({"name":o.name,"primitives":[{"attributes":attributes,"indices":indices,"material":meshes.len()}]}));
+        }
+        nodes.push(node);
+        if o.keys.is_empty() {
             continue;
         }
         // Bake every frame so that full Euler turns and easing survive quaternion interpolation.
@@ -172,23 +258,56 @@ pub fn glb(scene: &Scene, path: &Path) -> Result<()> {
         }
     }
     ensure!(!nodes.is_empty(), "Nenhum objeto visível");
-    let mut root = json!({"asset":{"version":"2.0","generator":"Astro3D"},"scene":0,
-        "scenes":[{"nodes":(0..nodes.len()).collect::<Vec<_>>()}],"nodes":nodes,"meshes":meshes,"materials":mats,
-        "buffers":[{"byteLength":bin.bytes.len()}],"bufferViews":bin.views,"accessors":bin.accessors});
+    let mut root = json!({"asset":{"version":"2.0","generator":"Astro3D"},"scene":0,"scenes":[{"nodes":roots}],"nodes":nodes,"extras":{"astroFps":scene.fps,"astroEnd":scene.end}});
+    if !meshes.is_empty() {
+        root["meshes"] = json!(meshes);
+        root["materials"] = json!(mats);
+    }
+    if !skins.is_empty() {
+        root["skins"] = json!(skins);
+    }
+    if !bin.bytes.is_empty() {
+        root["buffers"] = json!([{"byteLength":bin.bytes.len()}]);
+        root["bufferViews"] = json!(bin.views);
+        root["accessors"] = json!(bin.accessors);
+    }
     if !channels.is_empty() {
         root["animations"] = json!([{"name":"Astro3D","channels":channels,"samplers":samplers}]);
     }
+    if path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("gltf"))
+    {
+        use base64::Engine;
+        if !bin.bytes.is_empty() {
+            root["buffers"][0]["uri"] = json!(format!(
+                "data:application/octet-stream;base64,{}",
+                base64::engine::general_purpose::STANDARD.encode(&bin.bytes)
+            ));
+        }
+        std::fs::write(path, serde_json::to_vec_pretty(&root)?)?;
+        return Ok(());
+    }
     let mut header = serde_json::to_vec(&root)?;
     header.resize(header.len().next_multiple_of(4), b' ');
-    let size = u32::try_from(28 + header.len() + bin.bytes.len())?;
+    let size = u32::try_from(
+        20 + header.len()
+            + if bin.bytes.is_empty() {
+                0
+            } else {
+                8 + bin.bytes.len()
+            },
+    )?;
     let mut file = BufWriter::new(File::create(path)?);
     for word in [0x46546c67, 2, size, header.len() as u32, 0x4e4f534a] {
         file.write_all(&word.to_le_bytes())?;
     }
     file.write_all(&header)?;
-    file.write_all(&(bin.bytes.len() as u32).to_le_bytes())?;
-    file.write_all(&0x004e4942u32.to_le_bytes())?;
-    file.write_all(&bin.bytes)?;
+    if !bin.bytes.is_empty() {
+        file.write_all(&(bin.bytes.len() as u32).to_le_bytes())?;
+        file.write_all(&0x004e4942u32.to_le_bytes())?;
+        file.write_all(&bin.bytes)?;
+    }
     file.flush()?;
     Ok(())
 }
