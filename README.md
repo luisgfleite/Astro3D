@@ -1,6 +1,6 @@
 # Astro3D
 
-**[Download for Windows x64](https://github.com/luisgfleite/Astro3D/releases/download/v0.4.0/Astro3D-0.4.0-windows-x64.zip)** · [Release v0.4.0](https://github.com/luisgfleite/Astro3D/releases/tag/v0.4.0) · [Leia em português](README.pt-BR.md)
+**[Download for Windows x64](https://github.com/luisgfleite/Astro3D/releases/download/v0.4.1/Astro3D-0.4.1-windows-x64.zip)** · [Release v0.4.1](https://github.com/luisgfleite/Astro3D/releases/tag/v0.4.1) · [Leia em português](README.pt-BR.md)
 
 Astro3D is a monochrome 3D editor written in Rust. Build a model from primitives, edit it in the viewport, then animate objects or pose a skinned character on the timeline. Use the desktop editor, run the same workflow from the command line, or connect an agent through MCP.
 

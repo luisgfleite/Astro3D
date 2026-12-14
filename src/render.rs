@@ -134,12 +134,47 @@ fn same_model(a: &Object, b: &Object) -> bool {
         && a.twist == b.twist
         && a.taper == b.taper
 }
-#[derive(Default, Clone, Copy)]
+#[derive(Clone, Copy)]
 struct Sample {
     z: f32,
     normal: Vec3,
     id: u16,
-    edge: f32,
+    wire_edge: bool,
+}
+
+const BACKGROUND: Sample = Sample {
+    z: f32::INFINITY,
+    normal: Vec3::ZERO,
+    id: 0,
+    wire_edge: false,
+};
+
+// Keep empty spans implicit. With 2x supersampling a full HD frame has
+// more than eight million samples, many of which are just background.
+const BLOCK_SIZE: usize = 128;
+struct Samples {
+    blocks: Vec<Option<Box<[Sample; BLOCK_SIZE]>>>,
+}
+
+impl Samples {
+    fn new(len: usize) -> Self {
+        Self {
+            blocks: vec![None; len.div_ceil(BLOCK_SIZE)],
+        }
+    }
+
+    fn get(&self, index: usize) -> Sample {
+        match &self.blocks[index / BLOCK_SIZE] {
+            Some(block) => block[index % BLOCK_SIZE],
+            None => BACKGROUND,
+        }
+    }
+
+    fn get_mut(&mut self, index: usize) -> &mut Sample {
+        let block = self.blocks[index / BLOCK_SIZE]
+            .get_or_insert_with(|| Box::new([BACKGROUND; BLOCK_SIZE]));
+        &mut block[index % BLOCK_SIZE]
+    }
 }
 
 fn shade(n: Vec3, tone: f32, metal: f32) -> f32 {
@@ -206,13 +241,7 @@ impl Renderer {
         let factor = if aa { 2 } else { 1 };
         let (w, h) = (width * factor, height * factor);
         let view = View::new(scene.camera, w, h);
-        let mut samples = vec![
-            Sample {
-                z: f32::INFINITY,
-                ..Default::default()
-            };
-            w * h
-        ];
+        let mut samples = Samples::new(w * h);
         let mut shadows = vec![];
         let worlds = scene.worlds(frame);
         self.cache.truncate(scene.objects.len());
@@ -304,7 +333,7 @@ impl Renderer {
                             z = z.recip();
                             k = k * zn * z;
                         }
-                        let pixel = &mut samples[y * w + x];
+                        let pixel = samples.get_mut(y * w + x);
                         if z >= pixel.z {
                             continue;
                         }
@@ -317,7 +346,9 @@ impl Renderer {
                             z,
                             normal: n,
                             id,
-                            edge: (Vec3::new(u, v, s) * distances).min_element(),
+                            wire_edge: mode == Mode::Wire
+                                && (Vec3::new(u, v, s) * distances).min_element()
+                                    < 0.49 * factor as f32,
                         };
                     }
                 }
@@ -327,10 +358,12 @@ impl Renderer {
         let mut ids = vec![0; width * height];
         let outline = selected.map(|i| (i + 1) as u16);
         let neighbor = |x: isize, y: isize| {
-            samples[(y.clamp(0, h as isize - 1) as usize) * w + x.clamp(0, w as isize - 1) as usize]
+            samples.get(
+                (y.clamp(0, h as isize - 1) as usize) * w + x.clamp(0, w as isize - 1) as usize,
+            )
         };
         let color = |x: usize, y: usize| {
-            let s = samples[y * w + x];
+            let s = samples.get(y * w + x);
             let (i, j) = (x as isize, y as isize);
             let step = factor as isize;
             if let Some(id) = outline
@@ -348,11 +381,7 @@ impl Renderer {
                 return view.background(x as f32, y as f32, grid, &shadows);
             }
             if mode == Mode::Wire {
-                return if s.edge < 0.49 * factor as f32 {
-                    192.
-                } else {
-                    44.
-                };
+                return if s.wire_edge { 192. } else { 44. };
             }
             let obj = &scene.objects[s.id as usize - 1];
             let mut n = s.normal.normalize_or_zero();
@@ -388,7 +417,7 @@ impl Renderer {
             .for_each(|(y, (row, ids))| {
                 for (x, v) in row.iter_mut().enumerate() {
                     let (x0, y0) = (x * factor, y * factor);
-                    ids[x] = samples[y0 * w + x0].id;
+                    ids[x] = samples.get(y0 * w + x0).id;
                     let mut val = color(x0, y0);
                     if aa {
                         val = (val + color(x0 + 1, y0) + color(x0, y0 + 1) + color(x0 + 1, y0 + 1))

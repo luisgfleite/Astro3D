@@ -1,6 +1,6 @@
 [package]
 name = "astro3d"
-version = "0.4.0"
+version = "0.4.1"
 edition = "2024"
 description = "Monochrome desktop 3D modeling, animation and headless rendering"
 publish = false
@@ -36,4 +36,13 @@ opt-level = 1
 
 [profile.release]
 strip = true
+lto = "fat"
+codegen-units = 1
+opt-level = "s"
+
+# Keep the CPU renderer and video encoder optimized for throughput.
+[profile.release.package.astro3d]
+opt-level = 3
+
+[profile.release.package.openh264-sys2]
 opt-level = 3
