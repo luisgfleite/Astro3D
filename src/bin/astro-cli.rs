@@ -18,6 +18,7 @@ const HELP: &str = r#"Astro3D   /   CLI
   astro-cli render cena.astro imagem.png [quadro] [largura altura]
   astro-cli sequence cena.astro pasta [largura altura]
   astro-cli export cena.astro cena.glb|gltf|fbx|rbxm|rbxmx|pose.obj|loop.gif [quadro]
+  astro-cli export cena.astro video.mp4 [largura altura]
   astro-cli mcp pasta-de-saida
 
 Use - no lugar do projeto de entrada para ler JSON via stdin."#;
@@ -71,6 +72,13 @@ fn main() -> Result<()> {
         return Ok(());
     }
     let out = Path::new(arg(2)?);
+    if cmd == "export" && interchange::extension(out) == "mp4" {
+        ensure!(
+            matches!(args.len(), 3 | 5),
+            "Informe largura e altura juntas ou use o padrão 1920 × 1080"
+        );
+        return export::mp4(&scene, out, num(3, 1920)?, num(4, 1080)?, |_| true);
+    }
     let seq = cmd == "sequence";
     let index = if seq { 3 } else { 4 };
     let frame = if seq { 0 } else { num(3, 0)? };
@@ -80,7 +88,7 @@ fn main() -> Result<()> {
             Some("glb" | "gltf" | "fbx" | "rbxm" | "rbxmx") => interchange::write(&scene, out),
             Some("obj") => export::obj(&scene, frame as f32, out),
             Some("gif") => export::animated_gif(&scene, out, |_| true),
-            _ => anyhow::bail!("Use .glb, .gltf, .fbx, .rbxm, .rbxmx, .obj ou .gif"),
+            _ => anyhow::bail!("Use .glb, .gltf, .fbx, .rbxm, .rbxmx, .obj, .gif ou .mp4"),
         },
         "render" | "sequence" => {
             let (w, h) = (num(index, 1280)?, num(index + 1, 720)?);

@@ -7,7 +7,7 @@ try {
     $package = "dist/Astro3D-$version-windows-x64"
     New-Item -ItemType Directory -Force -Path "$package/examples", "$package/docs" | Out-Null
     Copy-Item -LiteralPath "target/release/astro3d.exe","target/release/astro-cli.exe","README.md","README.pt-BR.md" -Destination $package
-    Copy-Item -LiteralPath "docs/editor.png","docs/rig.png" -Destination "$package/docs"
+    Copy-Item -LiteralPath "docs/editor.png","docs/rig.png","docs/VIDEO-LICENSES.txt" -Destination "$package/docs"
     Copy-Item -LiteralPath "examples/flange.forma","examples/turn.astro","examples/orbital.astro","examples/reed.glb","examples/wave.astro" -Destination "$package/examples"
     & "$package/astro-cli.exe" export examples/orbital.astro "$package/examples/orbital.glb"
     if ($LASTEXITCODE -ne 0) {throw "Falha na exportação do GLB"}

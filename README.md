@@ -1,6 +1,6 @@
 # Astro3D
 
-**[Download for Windows x64](https://github.com/luisgfleite/Astro3D/releases/download/v0.2.0/Astro3D-0.2.0-windows-x64.zip)** · [Release v0.2.0](https://github.com/luisgfleite/Astro3D/releases/tag/v0.2.0) · [Leia em português](README.pt-BR.md)
+**[Download for Windows x64](https://github.com/luisgfleite/Astro3D/releases/download/v0.3.0/Astro3D-0.3.0-windows-x64.zip)** · [Release v0.3.0](https://github.com/luisgfleite/Astro3D/releases/tag/v0.3.0) · [Leia em português](README.pt-BR.md)
 
 Astro3D is a monochrome 3D editor written in Rust. Build a model from primitives, edit it in the viewport, then animate objects or pose a skinned character on the timeline. Use the desktop editor, run the same workflow from the command line, or connect an agent through MCP.
 
@@ -13,7 +13,7 @@ Astro3D is a monochrome 3D editor written in Rust. Build a model from primitives
 3. Right-drag to orbit, **Shift + right-drag** to pan, and scroll to zoom. Click an object in the viewport or the **Cena** panel to select it.
 4. Use **Arquivo → Abrir…** (File → Open) to open [turn.astro](examples/turn.astro), a simple one-turn animation. Open [orbital.astro](examples/orbital.astro) to inspect the full demo project.
 
-The desktop interface in v0.2 is in Brazilian Portuguese. This guide includes the menu labels you’ll see on screen.
+The desktop interface in v0.3 is in Brazilian Portuguese. This guide includes the menu labels you’ll see on screen.
 
 ## Animate a rig
 
@@ -48,7 +48,7 @@ $cli = ".\astro-cli.exe"
 2. With the cube selected at frame **0**, press **I** to insert the first keyframe.
 3. Click frame **120** on the timeline ruler. In **Propriedades → Transformação → Rotação** (Properties → Transform → Rotation), click the **Y** value, enter `360`, and press **Enter**. Once an object has a keyframe, editing its transform at another frame creates a new keyframe there.
 4. Press **Space** to play. Drag the diamond markers to retime the motion. Under **Propriedades → Animação**, choose **Linear**, **Suave** (Smooth), or **Constante** (Step).
-5. Press **Ctrl+S** to save the editable `.astro` project. Open **Exportar** (Export) and choose **Cena animada .glb** for a 3D scene or **Animação .gif** for a shareable loop.
+5. Press **Ctrl+S** to save the editable `.astro` project. Open **Exportar** (Export) and choose **Vídeo 1920 × 1080 .mp4** to share the animation or **Cena e rig .glb** to transfer the 3D scene.
 
 To shape the cube, press **E** and drag a face vertically. Extrusion converts the primitive into a mesh and preserves its transform keyframes. Press **Ctrl+Z** to undo.
 
@@ -73,12 +73,19 @@ To shape the cube, press **E** and drag a face vertically. Extrusion converts th
 | **GLB / glTF 2.0** | Import and export triangle meshes, skeletons, weights and a selected clip. Export embeds buffers |
 | **FBX** | Import and export through a separate background Blender process. Tested with Blender 5.2. Set `ASTRO3D_BLENDER` to the executable path if needed |
 | **RBXM / RBXMX** | Open a rig or a KeyframeSequence and export animation for a matching rig |
+| **MP4** | Export silent Full HD H.264 video at the project frame rate |
 | **GIF** | Export an 800 × 500 loop at up to 100 fps |
 | **PNG** | Export a 1920 × 1080 still from the editor, or choose a resolution in the CLI |
 | **OBJ** | Import mesh geometry or export the current pose |
 | **FORMA** | Import geometry from a script through the optional Sculta CLI |
 
-The GIF and PNG exports use the editor camera and studio lighting. A GLB viewer supplies its own camera and lighting. For video, render a PNG sequence with the CLI and encode it with FFmpeg.
+MP4, GIF and PNG use the editor camera and studio lighting. A GLB viewer supplies its own camera and lighting.
+
+### Export an MP4
+
+Choose **Exportar → Vídeo 1920 × 1080 .mp4**, pick a destination and save. Astro3D includes the H.264 encoder. Export starts at frame 0 and stops just before **Fim** (End). At 24 fps, an end frame of 120 gives you 5 seconds of video. **Cancelar** preserves the previous file.
+
+To change the resolution in the CLI, pass width and height after the MP4 filename. Use even dimensions from 16 × 16 up to 3840 × 2160 or 2160 × 3840.
 
 ## Command line
 
@@ -91,7 +98,8 @@ $cli = ".\astro-cli.exe"
 & $cli export examples/orbital.astro orbital.glb
 & $cli export examples/orbital.astro orbital.gif
 & $cli sequence examples/orbital.astro frames 960 640
-ffmpeg -framerate 24 -i frames/%05d.png -c:v libx264 -pix_fmt yuv420p orbital.mp4
+& $cli export examples/orbital.astro orbital.mp4
+& $cli export examples/wave.astro wave.mp4 1280 720
 ```
 
 Use `& $cli --help` to see every command. [turn.astro](examples/turn.astro) shows how to describe a scene in JSON. The Y axis points up, object rotations use degrees, and camera angles use radians. Keyframes contain complete poses. Omitted values default to zero position, zero rotation and unit scale.
@@ -120,7 +128,7 @@ cargo build --release --locked
 
 Run `cargo test --release --locked` for the test suite. The desktop build was tested on Windows x64. The 3D rasterizer runs on the CPU and the desktop window uses OpenGL.
 
-## Limits in 0.2
+## Limits in 0.3
 
 The editor works with existing rigs. It supports up to four weights per vertex, positive scales and one active clip sampled on the frame grid. Use local glTF buffers in the model folder. Imported materials use monochrome shading. Texture maps, morph targets, constraints, IK controls, weight painting and automatic retargeting are outside this release.
 

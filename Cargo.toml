@@ -1,6 +1,6 @@
 [package]
 name = "astro3d"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 description = "Monochrome desktop 3D modeling, animation and headless rendering"
 publish = false
@@ -24,6 +24,8 @@ rbx_binary = "3.0.1"
 rbx_xml = "3.0.1"
 
 gltf = { version = "1.4", default-features = false, features = ["utils", "names", "extras"] }
+openh264 = "0.9.10"
+mp4 = "0.14.0"
 
 [profile.dev]
 opt-level = 2

@@ -43,17 +43,18 @@ enum Format {
     Fbx,
     Rbxm,
     Rbxmx,
+    Mp4,
     Gif,
     Obj,
     Png,
 }
-struct GifJob {
+struct AnimationJob {
     worker: std::thread::JoinHandle<anyhow::Result<String>>,
     progress: Arc<AtomicU32>,
 }
 struct Studio {
     extrusion: Option<(usize, astro3d::extrude::Extrusion, Object, Pos2)>,
-    job: Option<GifJob>,
+    job: Option<AnimationJob>,
     scene: Scene,
     saved: Scene,
     path: Option<PathBuf>,
@@ -404,6 +405,7 @@ impl Studio {
             Format::Fbx => "fbx",
             Format::Rbxm => "rbxm",
             Format::Rbxmx => "rbxmx",
+            Format::Mp4 => "mp4",
             Format::Gif => "gif",
             Format::Obj => "obj",
             Format::Png => "png",
@@ -431,12 +433,12 @@ impl Studio {
             Format::Glb | Format::Gltf | Format::Fbx | Format::Rbxm | Format::Rbxmx => {
                 astro3d::interchange::write(&self.scene, &file)
             }
-            Format::Gif => {
+            Format::Gif | Format::Mp4 => {
                 let scene = self.scene.clone();
                 let progress = Arc::new(AtomicU32::new(0));
                 let signal = progress.clone();
                 let worker = std::thread::spawn(move || {
-                    export::animated_gif(&scene, &file, |fraction| {
+                    let update = |fraction: f32| {
                         let previous = signal.load(Ordering::Relaxed);
                         previous != u32::MAX
                             && signal
@@ -447,10 +449,15 @@ impl Studio {
                                     Ordering::Relaxed,
                                 )
                                 .is_ok()
-                    })?;
+                    };
+                    if matches!(format, Format::Mp4) {
+                        export::mp4(&scene, &file, 1920, 1080, update)?;
+                    } else {
+                        export::animated_gif(&scene, &file, update)?;
+                    }
                     Ok(format!("Exportado • {}", file.display()))
                 });
-                self.job = Some(GifJob { worker, progress });
+                self.job = Some(AnimationJob { worker, progress });
                 return;
             }
             Format::Obj => export::obj(&self.scene, self.frame, &file),
@@ -548,7 +555,7 @@ impl Studio {
                 self.notify(match result {
                     Ok(Ok(msg)) => msg,
                     Ok(Err(e)) => format!("{e:#}"),
-                    Err(_) => "Erro ao exportar GIF".into(),
+                    Err(_) => "Erro ao exportar a animação".into(),
                 });
             } else {
                 Modal::new(Id::new("exporting")).show(ctx, |ui| {

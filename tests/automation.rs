@@ -31,6 +31,32 @@ fn gif_timing_and_cancellation() {
 }
 
 #[test]
+fn mp4_preserves_timing_and_an_existing_file_on_cancel() -> anyhow::Result<()> {
+    let scene = Scene {
+        fps: 24,
+        end: 6,
+        objects: vec![astro3d::Object::default()],
+        ..Default::default()
+    };
+    let folder = tempfile::tempdir()?;
+    let path = folder.path().join("vídeo de teste.mp4");
+    export::mp4(&scene, &path, 160, 90, |_| true)?;
+    let bytes = fs::read(&path)?;
+    let video = mp4::Mp4Reader::read_header(std::io::Cursor::new(&bytes), bytes.len() as u64)?;
+    let track = &video.tracks()[&1];
+    assert_eq!((track.width(), track.height()), (160, 90));
+    assert_eq!(track.sample_count(), 6);
+    assert_eq!(track.duration(), std::time::Duration::from_millis(250));
+    assert_eq!(track.sequence_parameter_set()?[0] & 31, 7);
+    assert_eq!(track.picture_parameter_set()?[0] & 31, 8);
+    assert!(export::mp4(&scene, &path, 160, 90, |progress| progress < 0.5).is_err());
+    assert!(export::mp4(&scene, &path, 161, 90, |_| true).is_err());
+    assert_eq!(fs::read(&path)?, bytes);
+    assert_eq!(fs::read_dir(folder.path())?.count(), 1);
+    Ok(())
+}
+
+#[test]
 fn mcp_end_to_end() {
     let root = tempfile::tempdir().unwrap();
     let mut child = Command::new(env!("CARGO_BIN_EXE_astro-cli"))

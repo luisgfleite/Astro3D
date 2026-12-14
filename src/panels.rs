@@ -24,6 +24,7 @@ impl Studio {
             ("FBX via Blender   .fbx", Format::Fbx),
             ("Animação Roblox   .rbxm", Format::Rbxm),
             ("Animação Roblox XML   .rbxmx", Format::Rbxmx),
+            ("Vídeo 1920 × 1080   .mp4", Format::Mp4),
             ("Animação 800 × 500   .gif", Format::Gif),
             ("Pose atual   .obj", Format::Obj),
             ("Imagem 1920 × 1080   .png", Format::Png),

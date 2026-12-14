@@ -1,6 +1,6 @@
 # Astro3D
 
-**[Baixar para Windows x64](https://github.com/luisgfleite/Astro3D/releases/download/v0.2.0/Astro3D-0.2.0-windows-x64.zip)** · [Versão v0.2.0](https://github.com/luisgfleite/Astro3D/releases/tag/v0.2.0) · [Read in English](README.md)
+**[Baixar para Windows x64](https://github.com/luisgfleite/Astro3D/releases/download/v0.3.0/Astro3D-0.3.0-windows-x64.zip)** · [Versão v0.3.0](https://github.com/luisgfleite/Astro3D/releases/tag/v0.3.0) · [Read in English](README.md)
 
 Astro3D é um editor 3D monocromático feito em Rust. Monte um modelo com primitivas, edite as formas no visor e anime objetos e personagens com esqueleto na linha do tempo. Você pode usar o aplicativo, automatizar o fluxo pelo terminal ou conectar um agente via MCP.
 
@@ -46,7 +46,7 @@ $cli = ".\astro-cli.exe"
 2. Com o cubo selecionado no quadro **0**, pressione **I** para gravar a primeira pose.
 3. Clique no quadro **120** na régua. Em **Propriedades → Transformação → Rotação**, clique no valor de **Y**, digite `360` e confirme com **Enter**. Assim que o objeto tem uma chave, mudar sua transformação em outro quadro grava uma nova chave ali.
 4. Pressione **Espaço** para reproduzir. Arraste os losangos para mudar o tempo das poses. Em **Propriedades → Animação**, experimente **Linear**, **Suave** e **Constante**.
-5. Pressione **Ctrl+S** para salvar o projeto editável `.astro`. No menu **Exportar**, escolha **Cena animada .glb** para levar a cena 3D a outro programa ou **Animação .gif** para compartilhar o movimento em loop.
+5. Pressione **Ctrl+S** para salvar o projeto editável `.astro`. No menu **Exportar**, escolha **Vídeo 1920 × 1080 .mp4** para compartilhar a animação ou **Cena e rig .glb** para levar a cena 3D a outro programa.
 
 Para mudar o formato do cubo, pressione **E** e arraste uma face na vertical. A extrusão converte a primitiva em malha e preserva as chaves de transformação. Use **Ctrl+Z** para desfazer.
 
@@ -71,12 +71,19 @@ Para mudar o formato do cubo, pressione **E** e arraste uma face na vertical. A 
 | **GLB / glTF 2.0** | Importar e exportar malhas trianguladas, esqueletos, pesos e um clipe selecionado. A exportação incorpora os dados no arquivo |
 | **FBX** | Importar e exportar com o Blender em segundo plano. Testado no Blender 5.2. Se necessário, defina `ASTRO3D_BLENDER` com o caminho do executável |
 | **RBXM / RBXMX** | Abrir rig ou KeyframeSequence e exportar animação para um rig compatível |
+| **MP4** | Exportar vídeo H.264 em Full HD com o FPS do projeto e sem áudio |
 | **GIF** | Exportar um loop de 800 × 500, com até 100 quadros por segundo |
 | **PNG** | Exportar uma imagem de 1920 × 1080 pelo editor ou escolher a resolução na CLI |
 | **OBJ** | Importar uma malha ou exportar a pose atual |
 | **FORMA** | Importar geometria de um script pela CLI opcional do Sculta |
 
-GIF e PNG usam a câmera do editor e a iluminação de estúdio. Um visualizador de GLB usa a própria câmera e iluminação. Para gerar vídeo, renderize uma sequência de PNG pela CLI e converta com FFmpeg.
+MP4, GIF e PNG usam a câmera do editor e a iluminação de estúdio. Um visualizador de GLB usa a própria câmera e iluminação.
+
+### Exporte um MP4
+
+Escolha **Exportar → Vídeo 1920 × 1080 .mp4**, selecione a pasta e salve. O Astro3D inclui o codificador H.264. A exportação usa os quadros de 0 até o anterior a **Fim**. Com **Fim** em 120 e 24 fps, o vídeo dura 5 segundos. **Cancelar** preserva o arquivo anterior.
+
+Na CLI, informe largura e altura após o nome do MP4 para mudar a resolução. Use dimensões pares de 16 × 16 até 3840 × 2160 ou 2160 × 3840.
 
 ## Linha de comando
 
@@ -89,7 +96,8 @@ $cli = ".\astro-cli.exe"
 & $cli export examples/orbital.astro orbital.glb
 & $cli export examples/orbital.astro orbital.gif
 & $cli sequence examples/orbital.astro quadros 960 640
-ffmpeg -framerate 24 -i quadros/%05d.png -c:v libx264 -pix_fmt yuv420p orbital.mp4
+& $cli export examples/orbital.astro orbital.mp4
+& $cli export examples/wave.astro aceno.mp4 1280 720
 ```
 
 Execute `& $cli --help` para ver todos os comandos. [turn.astro](examples/turn.astro) mostra como escrever uma cena em JSON. O eixo Y aponta para cima, as rotações dos objetos usam graus e os ângulos da câmera usam radianos. Cada chave guarda uma pose completa. Campos omitidos assumem posição e rotação zero e escala unitária.
@@ -118,7 +126,7 @@ cargo build --release --locked
 
 Use `cargo test --release --locked` para rodar os testes. O aplicativo foi validado no Windows x64. O rasterizador 3D roda na CPU e a janela usa OpenGL.
 
-## Limites da versão 0.2
+## Limites da versão 0.3
 
 O editor trabalha com rigs prontos. Aceita até quatro influências por vértice, escalas positivas e um clipe ativo por vez, amostrado nos quadros da cena. Mantenha os buffers locais do glTF na pasta do modelo. A importação usa materiais monocromáticos. Texturas, morph targets, restrições, controles de cinemática inversa, pintura de pesos e adaptação automática entre esqueletos diferentes ficam fora desta versão.
 
