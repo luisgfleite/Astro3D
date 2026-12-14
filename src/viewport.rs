@@ -1,0 +1,365 @@
+use super::*;
+use astro3d::render::View;
+use astro3d::{
+    extrude::{Extrusion, pick_face},
+    mesh::Mesh,
+};
+use glam::Vec3;
+use std::f32::consts::{FRAC_PI_2, PI};
+
+fn screen_dir(view: &View, axis: Vec3) -> Vec2 {
+    vec2(view.right.dot(axis), -view.up.dot(axis))
+}
+fn axes() -> [Vec3; 3] {
+    [Vec3::X, Vec3::Y, Vec3::Z]
+}
+fn projection(r: Rect, view: &View, p: Vec3) -> Pos2 {
+    let pos = view.project(p);
+    r.min + vec2(pos.x, pos.y)
+}
+impl Studio {
+    pub fn viewport(&mut self, ctx: &Context) {
+        CentralPanel::default()
+            .frame(Frame::new().fill(gray(30)))
+            .show(ctx, |ui| {
+                let r = ui.max_rect();
+                let response = ui.interact(r, Id::new("view"), Sense::click_and_drag());
+                let view = View::new(self.scene.camera, r.width() as usize, r.height() as usize);
+                let cam = &mut self.scene.camera;
+                let delta = ui.input(|i| i.pointer.delta());
+                let pan = ui.input(|i| i.modifiers.shift);
+                let ctrl = ui.input(|i| i.modifiers.ctrl);
+                if response.hovered() {
+                    let scroll = ui.input(|i| i.smooth_scroll_delta.y);
+                    if scroll != 0. {
+                        cam.distance = (cam.distance * (-scroll * 0.003).exp()).clamp(0.1, 100000.);
+                    }
+                }
+                let rotate = response.dragged_by(PointerButton::Secondary)
+                    || response.dragged_by(PointerButton::Middle);
+                if rotate {
+                    if pan {
+                        cam.target -=
+                            (delta.x * view.right - delta.y * view.up) / view.scale(cam.distance);
+                    } else {
+                        cam.yaw -= delta.x * 0.009;
+                        cam.pitch = (cam.pitch + delta.y * 0.009).clamp(-1.57, 1.57);
+                    }
+                }
+                if response.clicked()
+                    && let Some(pos) = response.interact_pointer_pos()
+                {
+                    self.selected = self.buffer.pick(
+                        (pos.x - r.left()) / r.width(),
+                        (pos.y - r.top()) / r.height(),
+                    );
+                }
+                if response.drag_started_by(PointerButton::Primary) {
+                    self.extrusion=None;
+                    if self.tool==Tool::Extrude && let Some(pos)=ui.input(|i|i.pointer.press_origin()){
+                        self.seek(self.current());
+                        let rel=pos-r.min;
+                        if let Some(i)=self.buffer.pick(rel.x/r.width(),rel.y/r.height()){
+                            self.selected=Some(i);
+                            let obj=&self.scene.objects[i];
+                            let mesh=Mesh::generate(obj);
+                            let point=glam::Vec2::new(rel.x,rel.y);
+                            if let Some(face)=pick_face(&mesh,&view,obj.at(self.frame).matrix(),point)
+                                && let Some(extrusion)=Extrusion::begin(mesh,face){
+                                self.extrusion=Some((i,extrusion,obj.clone(),pos));
+                            }
+                        }
+                    }
+                    self.drag_axis = self.axis;
+                    if let (Some(i), Some(pos)) =
+                        (self.selected, ui.input(|i| i.pointer.press_origin()))
+                    {
+                        let center =
+                            projection(r, &view, self.scene.objects[i].at(self.frame).position);
+                        for (index, axis) in axes().into_iter().enumerate() {
+                            let tip = center + screen_dir(&view, axis) * 73.;
+                            if tip.distance(pos) < 13. {
+                                self.drag_axis = Some(index);
+                            }
+                        }
+                    }
+                }
+                let transform =
+                    response.dragged_by(PointerButton::Primary) && self.tool != Tool::Select;
+                if transform && self.tool==Tool::Extrude{
+                    if let Some((i,op,original,origin))=&self.extrusion
+                        && let Some(pos)=response.interact_pointer_pos()
+                        && let Some(obj)=self.scene.objects.get_mut(*i){
+                        let amount=(origin.y-pos.y)/view.scale(self.scene.camera.distance);
+                        if amount.abs()<0.0001{*obj=original.clone();}else{op.apply(obj,amount);}
+                    }
+                }else if transform && let Some(i) = self.selected {
+                    let frame = self.current();
+                    self.seek(frame);
+                    let obj = &mut self.scene.objects[i];
+                    let mut pose = obj.at(self.frame);
+                    let mut movement = delta;
+                    if pan {
+                        movement *= 0.1;
+                    }
+                    let amount = movement.x - movement.y;
+                    match self.tool {
+                        Tool::Move => {
+                            let scale = view.scale(view.project(pose.position).z);
+                            let mut d = (movement.x * view.right - movement.y * view.up) / scale;
+                            if let Some(a) = self.drag_axis {
+                                let axis = axes()[a];
+                                let dir = screen_dir(&view, axis);
+                                d =
+                                    axis * (if dir.length() < 0.1 {
+                                        amount
+                                    } else {
+                                        movement.dot(dir) / dir.length_sq()
+                                    }) / scale;
+                            }
+                            pose.position += d;
+                            pose.position =
+                                pose.position.clamp(Vec3::splat(-1e5), Vec3::splat(1e5));
+                        }
+                        Tool::Rotate => {
+                            if let Some(a) = self.drag_axis {
+                                pose.rotation[a] += amount * 0.65;
+                            } else {
+                                pose.rotation += Vec3::new(movement.y, movement.x, 0.) * 0.65;
+                            }
+                        }
+                        Tool::Scale => {
+                            let k = (amount * 0.009).exp();
+                            if let Some(a) = self.drag_axis {
+                                pose.scale[a] *= k;
+                            } else {
+                                pose.scale *= k;
+                            }
+                            pose.scale = pose.scale.clamp(Vec3::splat(0.001), Vec3::splat(1e4));
+                        }
+                        Tool::Select | Tool::Extrude => {}
+                    }
+                    obj.edit(frame, pose, self.auto);
+                }
+                if response.drag_stopped() {
+                    self.extrusion=None;
+                    self.drag_axis = None;
+                    self.redraw = true;
+                }
+                let moving = rotate
+                    || transform
+                    || self.playing
+                    || ui.input(|i| i.pointer.any_down() || i.smooth_scroll_delta != Vec2::ZERO);
+                let factor = if moving {
+                    (860. / r.width()).min(1.)
+                } else {
+                    (1650. / r.width()).min(1.)
+                };
+                let (w, h) = (
+                    (r.width() * factor) as usize,
+                    (r.height() * factor) as usize,
+                );
+                if self.redraw || self.buffer.w != w || self.buffer.h != h || rotate || transform {
+                    self.buffer = self.renderer.render(
+                        &self.scene,
+                        self.frame,
+                        Options {
+                            width: w,
+                            height: h,
+                            mode: self.mode,
+                            grid: self.grid,
+                            selected: self.selected,
+                            aa: !moving,
+                        },
+                    );
+                    let image = ColorImage::from_gray([w, h], &self.buffer.pixels);
+                    if let Some(t) = &mut self.texture {
+                        t.set(image, TextureOptions::LINEAR);
+                    } else {
+                        self.texture =
+                            Some(ctx.load_texture("viewport", image, TextureOptions::LINEAR));
+                    }
+                    self.redraw = false;
+                }
+                let painter = ui.painter_at(r);
+                painter.image(
+                    self.texture.as_ref().unwrap().id(),
+                    r,
+                    Rect::from_min_max(Pos2::ZERO, pos2(1., 1.)),
+                    Color32::WHITE,
+                );
+                if !self.playing
+                    && !matches!(self.tool,Tool::Select|Tool::Extrude)
+                    && let Some(i) = self.selected
+                    && !self.scene.objects[i].hidden
+                {
+                    let center =
+                        projection(r, &view, self.scene.objects[i].at(self.frame).position);
+                    painter.circle_filled(center, 5., gray(245));
+                    for (idx, axis) in axes().into_iter().enumerate() {
+                        let dir = screen_dir(&view, axis);
+                        if dir.length() < 0.06 {
+                            continue;
+                        }
+                        let tip = center + dir * 73.;
+                        let col = if self.axis.is_none() || self.axis == Some(idx) {
+                            gray(246)
+                        } else {
+                            gray(133)
+                        };
+                        painter.line_segment([center, tip], Stroke::new(3.5_f32, gray(32)));
+                        painter.line_segment([center, tip], Stroke::new(1.4_f32, col));
+                        painter.circle(tip, 9., col, Stroke::new(1_f32, gray(36)));
+                        painter.text(
+                            tip,
+                            Align2::CENTER_CENTER,
+                            ["X", "Y", "Z"][idx],
+                            bold(10.),
+                            gray(25),
+                        );
+                    }
+                }
+                let bar = Rect::from_min_size(r.min + vec2(17., 16.), vec2(39., 234.));
+                painter.rect_filled(bar, 8, gray(24));
+                painter.rect_stroke(bar, 8, Stroke::new(1_f32, gray(61)), StrokeKind::Inside);
+                ui.scope_builder(
+                    UiBuilder::new()
+                        .max_rect(bar.shrink(4.))
+                        .layout(Layout::top_down(Align::Center)),
+                    |ui| {
+                        ui.spacing_mut().item_spacing.y = 6.;
+                        for (id, tip, t) in [
+                            ("select", "Selecionar  ·  Q", Tool::Select),
+                            ("move", "Mover  ·  G", Tool::Move),
+                            ("rotate", "Girar  ·  R", Tool::Rotate),
+                            ("scale", "Escalar  ·  S", Tool::Scale),
+                            ("extrude", "Extrudar face  ·  E\nArraste para cima ou para baixo. Converte o objeto em malha.",Tool::Extrude),
+                        ] {
+                            if tool(ui, id, tip, t == self.tool, 31.).clicked() {
+                                self.tool = t;
+                                self.axis = None;
+                            }
+                        }
+                        ui.add_space(1.);
+                        line(ui);
+                        if tool(ui, "focus", "Enquadrar seleção  ·  F", false, 31.).clicked() {
+                            frame_all(&mut self.scene, self.frame, self.selected);
+                        }
+                    },
+                );
+                let caption = if self.scene.camera.ortho {
+                    "Ortográfica"
+                } else {
+                    "Perspectiva"
+                };
+                let caption_rect = Rect::from_min_size(r.min + vec2(70., 19.), vec2(110., 27.));
+                painter.text(
+                    caption_rect.left_center(),
+                    Align2::LEFT_CENTER,
+                    caption,
+                    bold(13.),
+                    gray(212),
+                );
+                icon(
+                    &painter,
+                    caption_rect.left_center() + vec2(80., 0.),
+                    "down",
+                    14.,
+                    gray(200),
+                );
+                if self.tool==Tool::Extrude{
+                    painter.text(caption_rect.left_bottom()+vec2(0.,8.),Align2::LEFT_TOP,"Extrusão  ·  Arraste uma face na vertical",font(13.),gray(230));
+                }
+                if ui
+                    .interact(caption_rect, Id::new("ortho"), Sense::click())
+                    .on_hover_text("Alternar projeção")
+                    .clicked()
+                {
+                    self.scene.camera.ortho = !self.scene.camera.ortho;
+                }
+                let top = Rect::from_min_size(r.right_top() + vec2(-166., 14.), vec2(150., 35.));
+                ui.scope_builder(
+                    UiBuilder::new()
+                        .max_rect(top)
+                        .layout(Layout::right_to_left(Align::Center)),
+                    |ui| {
+                        ui.spacing_mut().item_spacing.x = 4.;
+                        for (m, id, txt) in [
+                            (Mode::Wire, "cube", "Aramado"),
+                            (Mode::Flat, "flat", "Fosco"),
+                            (Mode::Solid, "solid", "Sólido"),
+                        ] {
+                            if tool(ui, id, txt, self.mode == m, 29.).clicked() {
+                                self.mode = m;
+                                self.redraw = true;
+                            }
+                        }
+                        ui.add_space(5.);
+                        if tool(ui, "grid", "Grade do chão", self.grid, 28.).clicked() {
+                            self.grid = !self.grid;
+                            self.redraw = true;
+                        }
+                    },
+                );
+                let origin = r.right_top() + vec2(-66., 113.);
+                for (idx, axis) in axes().into_iter().enumerate() {
+                    let dir = screen_dir(&view, axis);
+                    let end = origin + dir * 35.;
+                    painter
+                        .line_segment([origin - dir * 25., origin], Stroke::new(1_f32, gray(91)));
+                    painter.line_segment([origin, end], Stroke::new(1.2_f32, gray(184)));
+                    painter.circle_filled(origin - dir * 25., 3., gray(97));
+                    let res = ui.interact(
+                        Rect::from_center_size(end, Vec2::splat(19.)),
+                        Id::new(("orientation", idx)),
+                        Sense::click(),
+                    );
+                    painter.circle_filled(end, 9., gray(if res.hovered() { 249 } else { 180 }));
+                    painter.text(
+                        end,
+                        Align2::CENTER_CENTER,
+                        ["X", "Y", "Z"][idx],
+                        bold(10.),
+                        gray(21),
+                    );
+                    if res.on_hover_text("Alinhar vista").clicked() {
+                        let cam = &mut self.scene.camera;
+                        (cam.yaw, cam.pitch) = match idx {
+                            0 => (FRAC_PI_2, 0.),
+                            1 => (0., FRAC_PI_2 - 0.001),
+                            _ => (0., 0.),
+                        };
+                        if ctrl {
+                            cam.yaw += PI;
+                            cam.pitch = -cam.pitch;
+                        }
+                    }
+                }
+                if let Some(i) = self.selected {
+                    let o = &self.scene.objects[i];
+                    let at = r.left_bottom() + vec2(23., -24.);
+                    icon(&painter, at, shape_icon(o.shape), 17., gray(200));
+                    painter.text(
+                        at + vec2(16., 0.),
+                        Align2::LEFT_CENTER,
+                        o.name.chars().take(36).collect::<String>(),
+                        bold(13.),
+                        gray(202),
+                    );
+                }
+                let time = self.current() as f32 / self.scene.fps as f32;
+                painter.text(
+                    r.right_bottom() - vec2(19., 23.),
+                    Align2::RIGHT_CENTER,
+                    format!(
+                        "{:02}:{:02}:{:02}",
+                        time as u32 / 60,
+                        time as u32 % 60,
+                        self.current() % self.scene.fps
+                    ),
+                    FontId::monospace(12.),
+                    gray(185),
+                );
+            });
+    }
+}
