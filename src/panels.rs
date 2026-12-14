@@ -105,6 +105,7 @@ impl Studio {
                     ui.menu_button("Adicionar", |ui| self.add_menu(ui));
                     ui.menu_button("Rig", |ui| {
                         ui.checkbox(&mut self.bones, "Mostrar ossos     B");
+                        ui.menu_button("Poses", |ui| self.pose_actions(ui));
                         ui.separator();
                         if ui.button("Importar rig…").clicked() {
                             ui.close_menu();
@@ -352,6 +353,10 @@ impl Studio {
                     ui.weak("Selecione um objeto na cena.");
                     return;
                 };
+                if self.scene.objects[i].joint || self.scene.objects[i].skin.is_some() {
+                    self.pose_actions(ui);
+                    line(ui);
+                }
                 let f = self.current();
                 let o = &mut self.scene.objects[i];
                 let mut pose = o.at(self.frame);

@@ -1,6 +1,6 @@
 # Astro3D
 
-**[Baixar para Windows x64](https://github.com/luisgfleite/Astro3D/releases/download/v0.3.0/Astro3D-0.3.0-windows-x64.zip)** · [Versão v0.3.0](https://github.com/luisgfleite/Astro3D/releases/tag/v0.3.0) · [Read in English](README.md)
+**[Baixar para Windows x64](https://github.com/luisgfleite/Astro3D/releases/download/v0.4.0/Astro3D-0.4.0-windows-x64.zip)** · [Versão v0.4.0](https://github.com/luisgfleite/Astro3D/releases/tag/v0.4.0) · [Read in English](README.md)
 
 Astro3D é um editor 3D monocromático feito em Rust. Monte um modelo com primitivas, edite as formas no visor e anime objetos e personagens com esqueleto na linha do tempo. Você pode usar o aplicativo, automatizar o fluxo pelo terminal ou conectar um agente via MCP.
 
@@ -21,6 +21,21 @@ Astro3D é um editor 3D monocromático feito em Rust. Monte um modelo com primit
 2. Pressione **B** para mostrar ou ocultar os ossos. Clique numa junta no visor ou selecione o osso em **Cena**. Escolha um quadro, pressione **R**, depois **X**, **Y** ou **Z**, e arraste. Cada alteração de pose cria uma chave automaticamente. A seta em **Pose local** restaura a pose de repouso no quadro atual.
 3. Pressione **Espaço** para assistir e **Ctrl+S** para salvar um projeto editável `.astro`. Em **Exportar → Cena e rig**, gere um GLB com o esqueleto, a malha, os pesos e a animação.
 4. Para usar o movimento em outra cópia do mesmo rig, escolha **Rig → Aplicar animação ao rig…**. A ação substitui as chaves dos ossos e mantém a geometria de destino. Os nomes, a hierarquia e as poses locais de repouso precisam corresponder. **Ctrl+Z** desfaz a troca. Se o arquivo tiver vários clipes, ajuste **Rig → Índice do clipe** antes de abrir ou aplicar a animação. O primeiro clipe é 0.
+
+### Copie e espelhe poses
+
+Selecione um osso e escolha o alcance em **Propriedades** ou **Rig → Poses**. **Rig inteiro** inclui todos os ossos, **Osso** usa só a junta selecionada e **Ramo** inclui também seus descendentes.
+
+| Ação | Atalho |
+| --- | --- |
+| Copiar a pose no quadro atual | **Alt+C** |
+| Colar no quadro escolhido | **Alt+V** |
+| Colar no lado oposto | **Alt+Shift+V** |
+| Espelhar a pose atual e manter a cópia anterior | **Alt+M** |
+
+Experimente em [wave.astro](examples/wave.astro). No quadro 0, selecione `RightUpperArm`, escolha **Ramo** e pressione **Alt+C**. Vá ao quadro 30 e pressione **Alt+Shift+V**. O braço, o antebraço e a mão esquerdos recebem a pose espelhada. **Ctrl+Z** desfaz a operação inteira.
+
+O espelhamento inverte o eixo X do rig a partir da pose de repouso. Use nomes únicos e pares como `LeftHand` e `RightHand`, `arm.L` e `arm.R` ou `wing_L` e `wing_R`. Ossos sem indicação de lado são espelhados no próprio lugar. Se faltar o par de um osso lateral, a operação é cancelada sem alterar a cena.
 
 ### Roblox Studio
 
@@ -49,6 +64,12 @@ $cli = ".\astro-cli.exe"
 5. Pressione **Ctrl+S** para salvar o projeto editável `.astro`. No menu **Exportar**, escolha **Vídeo 1920 × 1080 .mp4** para compartilhar a animação ou **Cena e rig .glb** para levar a cena 3D a outro programa.
 
 Para mudar o formato do cubo, pressione **E** e arraste uma face na vertical. A extrusão converte a primitiva em malha e preserva as chaves de transformação. Use **Ctrl+Z** para desfazer.
+
+### Controles no visor
+
+![Anéis de rotação, setas de posição e cubos de escala em um objeto selecionado](docs/transform.png)
+
+Selecione um objeto ou osso e pressione **Q** para ver os três controles juntos. Arraste as **setas** para mover, os **anéis** para girar e os **cubinhos** para mudar a escala. Só as pontas têm cor. Vermelho indica X, verde indica Y e azul indica Z. Passe o cursor sobre o controle para identificar o eixo local ou segure **Shift** durante o arraste para ajustes finos. Use **G**, **R** ou **S** para isolar cada ferramenta.
 
 | Ação | Atalho ou controle |
 | --- | --- |
@@ -126,7 +147,7 @@ cargo build --release --locked
 
 Use `cargo test --release --locked` para rodar os testes. O aplicativo foi validado no Windows x64. O rasterizador 3D roda na CPU e a janela usa OpenGL.
 
-## Limites da versão 0.3
+## Limites da versão 0.4
 
 O editor trabalha com rigs prontos. Aceita até quatro influências por vértice, escalas positivas e um clipe ativo por vez, amostrado nos quadros da cena. Mantenha os buffers locais do glTF na pasta do modelo. A importação usa materiais monocromáticos. Texturas, morph targets, restrições, controles de cinemática inversa, pintura de pesos e adaptação automática entre esqueletos diferentes ficam fora desta versão.
 

@@ -1,6 +1,6 @@
 # Astro3D
 
-**[Download for Windows x64](https://github.com/luisgfleite/Astro3D/releases/download/v0.3.0/Astro3D-0.3.0-windows-x64.zip)** · [Release v0.3.0](https://github.com/luisgfleite/Astro3D/releases/tag/v0.3.0) · [Leia em português](README.pt-BR.md)
+**[Download for Windows x64](https://github.com/luisgfleite/Astro3D/releases/download/v0.4.0/Astro3D-0.4.0-windows-x64.zip)** · [Release v0.4.0](https://github.com/luisgfleite/Astro3D/releases/tag/v0.4.0) · [Leia em português](README.pt-BR.md)
 
 Astro3D is a monochrome 3D editor written in Rust. Build a model from primitives, edit it in the viewport, then animate objects or pose a skinned character on the timeline. Use the desktop editor, run the same workflow from the command line, or connect an agent through MCP.
 
@@ -13,7 +13,7 @@ Astro3D is a monochrome 3D editor written in Rust. Build a model from primitives
 3. Right-drag to orbit, **Shift + right-drag** to pan, and scroll to zoom. Click an object in the viewport or the **Cena** panel to select it.
 4. Use **Arquivo → Abrir…** (File → Open) to open [turn.astro](examples/turn.astro), a simple one-turn animation. Open [orbital.astro](examples/orbital.astro) to inspect the full demo project.
 
-The desktop interface in v0.3 is in Brazilian Portuguese. This guide includes the menu labels you’ll see on screen.
+The desktop interface in v0.4 is in Brazilian Portuguese. This guide includes the menu labels you’ll see on screen.
 
 ## Animate a rig
 
@@ -23,6 +23,21 @@ The desktop interface in v0.3 is in Brazilian Portuguese. This guide includes th
 2. Press **B** to toggle bones. Click a joint in the viewport or select it under **Cena**. Scrub to a frame, press **R**, then **X**, **Y** or **Z**, and drag. Changes to a joint automatically create a key. The reset arrow under **Pose local** restores the bind pose at the current frame.
 3. Press **Space** to preview. Use **Ctrl+S** to save an editable `.astro` project. Choose **Exportar → Cena e rig** for a GLB containing the skeleton, mesh, weights and animation.
 4. To reuse motion on another copy of the same rig, choose **Rig → Aplicar animação ao rig…**. This replaces bone tracks and keeps the target geometry. The joint names, hierarchy and local rest transforms must match. Undo with **Ctrl+Z**. For files with multiple clips, set **Rig → Índice do clipe** before opening or applying the file. The first clip is 0.
+
+### Copy and mirror poses
+
+Select a joint and choose a scope under **Propriedades** or **Rig → Poses**. **Rig inteiro** captures the whole rig, **Osso** captures the selected joint and **Ramo** also includes its descendants.
+
+| Action | Shortcut |
+| --- | --- |
+| Copy the pose at the current frame | **Alt+C** |
+| Paste at the chosen frame | **Alt+V** |
+| Paste on the opposite side | **Alt+Shift+V** |
+| Mirror the current pose and keep your previous copy | **Alt+M** |
+
+Try it in [wave.astro](examples/wave.astro). At frame 0, select `RightUpperArm`, choose **Ramo** and press **Alt+C**. Go to frame 30 and press **Alt+Shift+V**. The left upper arm, forearm and hand now have keys for the mirrored pose. **Ctrl+Z** undoes the whole operation.
+
+Mirroring flips the rig’s X axis relative to the rest pose. Use unique bone names and pairs such as `LeftHand` and `RightHand`, `arm.L` and `arm.R` or `wing_L` and `wing_R`. Bones without a side marker mirror onto themselves. If a named counterpart is missing, the scene stays unchanged.
 
 ### Roblox Studio
 
@@ -51,6 +66,12 @@ $cli = ".\astro-cli.exe"
 5. Press **Ctrl+S** to save the editable `.astro` project. Open **Exportar** (Export) and choose **Vídeo 1920 × 1080 .mp4** to share the animation or **Cena e rig .glb** to transfer the 3D scene.
 
 To shape the cube, press **E** and drag a face vertically. Extrusion converts the primitive into a mesh and preserves its transform keyframes. Press **Ctrl+Z** to undo.
+
+### Viewport controls
+
+![Rotation rings, position arrows and scale cubes on a selected object](docs/transform.png)
+
+Select an object or bone and press **Q** for all three controls. Drag the **arrows** to move, the **rings** to rotate and the **small cubes** to scale. Only the tips have color. Red marks X, green marks Y and blue marks Z. Hover to identify the local axis or hold **Shift** while dragging for finer control. Use **G**, **R** or **S** to isolate each tool.
 
 | Action | Shortcut or control |
 | --- | --- |
@@ -128,7 +149,7 @@ cargo build --release --locked
 
 Run `cargo test --release --locked` for the test suite. The desktop build was tested on Windows x64. The 3D rasterizer runs on the CPU and the desktop window uses OpenGL.
 
-## Limits in 0.3
+## Limits in 0.4
 
 The editor works with existing rigs. It supports up to four weights per vertex, positive scales and one active clip sampled on the frame grid. Use local glTF buffers in the model folder. Imported materials use monochrome shading. Texture maps, morph targets, constraints, IK controls, weight painting and automatic retargeting are outside this release.
 

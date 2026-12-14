@@ -1,6 +1,8 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 mod design;
+mod gizmo;
 mod panels;
+mod poses;
 mod timeline;
 mod viewport;
 use astro3d::{
@@ -75,7 +77,9 @@ struct Studio {
     clip_index: usize,
     tool: Tool,
     axis: Option<usize>,
-    drag_axis: Option<usize>,
+    handle: Option<gizmo::Drag>,
+    pose_scope: poses::Scope,
+    copied_pose: Option<poses::Clipboard>,
     undo: Vec<(Scene, Option<usize>)>,
     redo: Vec<(Scene, Option<usize>)>,
     editing: bool,
@@ -146,7 +150,9 @@ impl Studio {
             clip_index: 0,
             tool: Tool::Select,
             axis: None,
-            drag_axis: None,
+            handle: None,
+            pose_scope: Default::default(),
+            copied_pose: None,
             undo: vec![],
             redo: vec![],
             editing: false,
@@ -477,6 +483,18 @@ impl Studio {
         }
         let pressed = |key| ctx.input(|i| i.key_pressed(key));
         let mods = ctx.input(|i| i.modifiers);
+        if mods.alt {
+            if pressed(Key::C) {
+                self.copy_pose();
+            }
+            if pressed(Key::V) {
+                self.paste_pose(mods.shift, false);
+            }
+            if pressed(Key::M) {
+                self.paste_pose(true, true);
+            }
+            return;
+        }
         if mods.command {
             if pressed(Key::S) {
                 self.save(mods.shift);
@@ -608,6 +626,9 @@ impl Studio {
                         ("Q  G  R  S", "Selecionar, mover, girar e escalar"),
                         ("X  Y  Z", "Fixar ou soltar eixo"),
                         ("B", "Mostrar ou ocultar ossos"),
+                        ("Alt+C  /  Alt+V", "Copiar ou colar pose"),
+                        ("Alt+Shift+V", "Colar pose espelhada"),
+                        ("Alt+M", "Espelhar pose atual"),
                         ("E + arraste vertical", "Extrudar face e converter em malha"),
                         ("F  /  Home", "Enquadrar seleção ou cena"),
                         ("Ctrl + D  /  Del", "Duplicar ou excluir"),

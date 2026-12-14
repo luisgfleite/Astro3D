@@ -17,6 +17,37 @@ fn projection(r: Rect, view: &View, p: Vec3) -> Pos2 {
     let pos = view.project(p);
     r.min + vec2(pos.x, pos.y)
 }
+fn gizmo_for(
+    scene: &Scene,
+    selected: Option<usize>,
+    frame: f32,
+    view: &View,
+    rect: Rect,
+    worlds: &[glam::Mat4],
+    tool: Tool,
+) -> Option<gizmo::Gizmo> {
+    let i = selected?;
+    let o = &scene.objects[i];
+    let pivot = worlds[i].w_axis.truncate();
+    if o.hidden || o.skin.is_some() || tool == Tool::Extrude || view.project(pivot).z <= 0.01 {
+        return None;
+    }
+    let mut orientation = o.at(frame).quat();
+    let mut parent = o.parent;
+    while let Some(j) = parent {
+        let node = &scene.objects[j];
+        orientation = node.at(frame).quat() * orientation;
+        parent = node.parent;
+    }
+    Some(gizmo::Gizmo::new(
+        view,
+        projection(rect, view, pivot),
+        orientation.normalize(),
+        tool,
+        o.joint,
+    ))
+}
+
 impl Studio {
     pub fn viewport(&mut self, ctx: &Context) {
         CentralPanel::default()
@@ -26,7 +57,7 @@ impl Studio {
                 let response = ui.interact(r, Id::new("view"), Sense::click_and_drag());
                 let view = View::new(self.scene.camera, r.width() as usize, r.height() as usize);
                 let worlds=self.scene.worlds(self.frame);
-                let center_of=|i:usize|projection(r,&view,worlds[i].w_axis.truncate());
+
                 let cam = &mut self.scene.camera;
                 let delta = ui.input(|i| i.pointer.delta());
                 let pan = ui.input(|i| i.modifiers.shift);
@@ -48,14 +79,20 @@ impl Studio {
                         cam.pitch = (cam.pitch + delta.y * 0.009).clamp(-1.57, 1.57);
                     }
                 }
+                let gizmo=if self.playing {None}else{gizmo_for(&self.scene,self.selected,self.frame,&view,r,&worlds,self.tool)};
+                let hovered=response.hover_pos().and_then(|pos|gizmo.as_ref()?.hit(pos));
+                if hovered.is_some(){ctx.set_cursor_icon(CursorIcon::Grab);}
                 if response.clicked()
                     && let Some(pos) = response.interact_pointer_pos()
                 {
+                    let center_of=|i:usize|projection(r,&view,worlds[i].w_axis.truncate());
                     let joint=self.scene.objects.iter().enumerate().filter(|(i,o)|self.bones && o.joint && !o.hidden && center_of(*i).distance(pos)<11.).min_by(|(i,_),(j,_)|center_of(*i).distance(pos).total_cmp(&center_of(*j).distance(pos))).map(|(i,_)|i);
+                    if hovered.is_none() || joint.is_some(){
                     self.selected = joint.or_else(||self.buffer.pick(
                         (pos.x - r.left()) / r.width(),
                         (pos.y - r.top()) / r.height(),
                     ));
+                    }
                 }
                 if response.drag_started_by(PointerButton::Primary) {
                     self.extrusion=None;
@@ -73,22 +110,10 @@ impl Studio {
                             }
                         }
                     }
-                    self.drag_axis = self.axis;
-                    if let (Some(i), Some(pos)) =
-                        (self.selected, ui.input(|i| i.pointer.press_origin()))
-                    {
-                        let center =
-                            center_of(i);
-                        for (index, axis) in axes().into_iter().enumerate() {
-                            let tip = center + screen_dir(&view, axis) * 73.;
-                            if tip.distance(pos) < 13. {
-                                self.drag_axis = Some(index);
-                            }
-                        }
-                    }
+                    self.handle=ui.input(|i|i.pointer.press_origin()).and_then(|pos|gizmo.as_ref()?.start(pos));
                 }
-                let transform =
-                    response.dragged_by(PointerButton::Primary) && self.tool != Tool::Select;
+                let transform=response.dragged_by(PointerButton::Primary)
+                    && (self.tool!=Tool::Select || self.handle.is_some());
                 if transform && self.tool==Tool::Extrude{
                     if let Some((i,op,original,origin))=&self.extrusion
                         && let Some(pos)=response.interact_pointer_pos()
@@ -106,11 +131,18 @@ impl Studio {
                         movement *= 0.1;
                     }
                     let amount = movement.x - movement.y;
+                    if let Some(drag)=&mut self.handle && let Some(pos)=response.interact_pointer_pos(){
+                        ctx.set_cursor_icon(CursorIcon::Grabbing);
+                        let axis=axes()[drag.handle.axis];
+                        let parent_scale=obj.parent.map_or(1.,|p|worlds[p].transform_vector3(pose.quat()*axis).length());
+                        let pixels=view.scale(view.project(worlds[i].w_axis.truncate()).z);
+                        drag.apply(&mut pose,pos,pan,1./(parent_scale*pixels).max(1e-6));
+                    }else{
                     match self.tool {
                         Tool::Move => {
                             let scale = view.scale(view.project(worlds[i].w_axis.truncate()).z);
                             let mut d = (movement.x * view.right - movement.y * view.up) / scale;
-                            if let Some(a) = self.drag_axis {
+                            if let Some(a) = self.axis {
                                 let axis = axes()[a];
                                 let dir = screen_dir(&view, axis);
                                 d =
@@ -125,7 +157,7 @@ impl Studio {
                                 pose.position.clamp(Vec3::splat(-1e5), Vec3::splat(1e5));
                         }
                         Tool::Rotate => {
-                            if let Some(a) = self.drag_axis {
+                            if let Some(a) = self.axis {
                                 pose.rotation[a] += amount * 0.65;
                             } else {
                                 pose.rotation += Vec3::new(movement.y, movement.x, 0.) * 0.65;
@@ -133,7 +165,7 @@ impl Studio {
                         }
                         Tool::Scale => {
                             let k = (amount * 0.009).exp();
-                            if let Some(a) = self.drag_axis {
+                            if let Some(a) = self.axis {
                                 pose.scale[a] *= k;
                             } else {
                                 pose.scale *= k;
@@ -142,11 +174,12 @@ impl Studio {
                         }
                         Tool::Select | Tool::Extrude => {}
                     }
+                    }
                     obj.edit(frame, pose, self.auto);
                 }
                 if response.drag_stopped() {
                     self.extrusion=None;
-                    self.drag_axis = None;
+                    self.handle = None;
                     self.redraw = true;
                 }
                 let moving = rotate
@@ -191,6 +224,9 @@ impl Studio {
                     Rect::from_min_max(Pos2::ZERO, pos2(1., 1.)),
                     Color32::WHITE,
                 );
+                let view=View::new(self.scene.camera,r.width() as usize,r.height() as usize);
+                let worlds=self.scene.worlds(self.frame);
+                let center_of=|i:usize|projection(r,&view,worlds[i].w_axis.truncate());
                 if self.bones {
                     for (i,o) in self.scene.objects.iter().enumerate().filter(|(_,o)|o.joint && !o.hidden){
                         if let Some(p)=o.parent.filter(|&j|self.scene.objects[j].joint && !self.scene.objects[j].hidden){
@@ -204,7 +240,7 @@ impl Studio {
                         let selected=self.selected==Some(i);
                         let pos=center_of(i);
                         painter.circle(pos,if selected{6.}else{4.},gray(if selected{255}else{27}),Stroke::new(1.5_f32,gray(if selected{20}else{231})));
-                        if selected || response.hover_pos().is_some_and(|p|p.distance(pos)<10.){
+                        if !selected && response.hover_pos().is_some_and(|p|p.distance(pos)<10.){
                             let label=painter.layout_no_wrap(o.name.clone(),font(12.),gray(248));
                             let at=pos+vec2(12.,-label.size().y*0.5);
                             painter.rect_filled(Rect::from_min_size(at,label.size()).expand(4.),3.,gray(23));
@@ -212,36 +248,9 @@ impl Studio {
                         }
                     }
                 }
-                if !self.playing
-                    && !matches!(self.tool,Tool::Select|Tool::Extrude)
-                    && let Some(i) = self.selected
-                    && !self.scene.objects[i].hidden && self.scene.objects[i].skin.is_none()
-                {
-                    let center =
-                        center_of(i);
-                    painter.circle_filled(center, 5., gray(245));
-                    for (idx, axis) in axes().into_iter().enumerate() {
-                        let dir = screen_dir(&view, axis);
-                        if dir.length() < 0.06 {
-                            continue;
-                        }
-                        let tip = center + dir * 73.;
-                        let col = if self.axis.is_none() || self.axis == Some(idx) {
-                            gray(246)
-                        } else {
-                            gray(133)
-                        };
-                        painter.line_segment([center, tip], Stroke::new(3.5_f32, gray(32)));
-                        painter.line_segment([center, tip], Stroke::new(1.4_f32, col));
-                        painter.circle(tip, 9., col, Stroke::new(1_f32, gray(36)));
-                        painter.text(
-                            tip,
-                            Align2::CENTER_CENTER,
-                            ["X", "Y", "Z"][idx],
-                            bold(10.),
-                            gray(25),
-                        );
-                    }
+                if !self.playing && let Some(gizmo)=gizmo_for(&self.scene,self.selected,self.frame,&view,r,&worlds,self.tool){
+                    let active=self.handle.as_ref().map(|drag|drag.handle).or(hovered);
+                    gizmo.paint(&painter,active,self.axis);
                 }
                 let bar = Rect::from_min_size(r.min + vec2(17., 16.), vec2(39., 234.));
                 painter.rect_filled(bar, 8, gray(24));
@@ -253,7 +262,7 @@ impl Studio {
                     |ui| {
                         ui.spacing_mut().item_spacing.y = 6.;
                         for (id, tip, t) in [
-                            ("select", "Selecionar  ·  Q", Tool::Select),
+                            ("select", "Selecionar e transformar  ·  Q", Tool::Select),
                             ("move", "Mover  ·  G", Tool::Move),
                             ("rotate", "Girar  ·  R", Tool::Rotate),
                             ("scale", "Escalar  ·  S", Tool::Scale),

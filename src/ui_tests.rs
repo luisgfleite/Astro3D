@@ -129,3 +129,141 @@ fn pull_a_face_and_undo() {
     h.press(Key::Z, Modifiers::COMMAND);
     assert_eq!(h.app.scene.objects[0].shape, Primitive::Cube);
 }
+#[test]
+fn mirror_rig_and_branch_at_another_frame() {
+    let mut h = Harness::new();
+    h.app.perform(Action::New);
+    h.app.insert_scene(astro3d::roblox::template("R15"));
+    let index = |name: &str| {
+        h.app
+            .scene
+            .objects
+            .iter()
+            .position(|o| o.name == name)
+            .unwrap()
+    };
+    let (right, left, hand, foot) = (
+        index("RightUpperArm"),
+        index("LeftUpperArm"),
+        index("LeftHand"),
+        index("RightFoot"),
+    );
+    let mut pose = h.app.scene.objects[right].pose;
+    pose.rotation.z = 58.;
+    pose.position.x += 0.2;
+    let rest = h.app.scene.objects[left].pose;
+    h.app.scene.objects[right].edit(0, pose, true);
+    h.app.selected = Some(right);
+    h.app.pose_scope = poses::Scope::Branch;
+    h.press(Key::C, Modifiers::ALT);
+    h.app.seek(20);
+    h.press(Key::V, Modifiers::ALT | Modifiers::SHIFT);
+    let reflected = h.app.scene.objects[left].keys[&20];
+    assert!((reflected.rotation.z + 58.).abs() < 0.001);
+    assert!((reflected.position.x - rest.position.x + 0.2).abs() < 0.0001);
+    assert!(h.app.scene.objects[hand].keys.contains_key(&20));
+    assert!(h.app.scene.objects[foot].keys.is_empty());
+    h.press(Key::Z, Modifiers::COMMAND);
+    assert!(h.app.scene.objects[left].keys.is_empty());
+    h.press(Key::V, Modifiers::ALT);
+    assert_eq!(h.app.scene.objects[right].keys[&20], pose);
+    h.app.pose_scope = poses::Scope::Rig;
+    h.press(Key::M, Modifiers::ALT);
+    assert!(
+        h.app.scene.objects[left]
+            .at(20.)
+            .matrix()
+            .abs_diff_eq(reflected.matrix(), 0.0001)
+    );
+    assert!(
+        h.app.scene.objects[right]
+            .at(20.)
+            .matrix()
+            .abs_diff_eq(h.app.scene.objects[right].pose.matrix(), 0.0001)
+    );
+    h.press(Key::M, Modifiers::ALT);
+    assert!(
+        h.app.scene.objects[right]
+            .at(20.)
+            .matrix()
+            .abs_diff_eq(pose.matrix(), 0.0001)
+    );
+}
+
+#[test]
+fn combined_gizmo_drags_each_tool() {
+    let mut h = Harness::new();
+    h.app.perform(Action::New);
+    h.app.add(Object::default());
+    h.app.scene.camera.yaw = 0.;
+    h.app.scene.camera.pitch = 0.;
+    h.press(Key::Q, Modifiers::NONE);
+    let center = pos2(568., 372.);
+    h.mouse(center + vec2(82., 0.), center + vec2(112., 0.));
+    let scale = h.app.scene.objects[0].pose.scale;
+    assert!(scale.x > 1.2 && scale.y == 1. && scale.z == 1.);
+    h.mouse(center + vec2(0., -191.), center + vec2(0., -222.));
+    assert!(h.app.scene.objects[0].pose.position.y > 0.1);
+    h.app.restore(false);
+    h.mouse(center + vec2(102., -102.), center + vec2(-102., -102.));
+    assert!((h.app.scene.objects[0].pose.rotation.z - 90.).abs() < 2.);
+}
+
+#[test]
+fn mirror_separate_joint_roots_on_one_skin_only() {
+    let mut h = Harness::new();
+    let mut scene =
+        astro3d::interchange::open(std::path::Path::new("examples/reed.glb"), 0).unwrap();
+    let mesh = scene.objects.iter().position(|o| o.skin.is_some()).unwrap();
+    let joints = scene.objects[mesh].skin.as_ref().unwrap().joints.clone();
+    for &i in &joints {
+        scene.objects[i].parent = None;
+        scene.objects[i].keys.clear();
+    }
+    let (left, right) = (joints[0], joints[1]);
+    scene.objects[left].name = "wing_L".into();
+    scene.objects[right].name = "wing_R".into();
+    let mut pose = scene.objects[left].pose;
+    pose.scale.y *= 1.5;
+    scene.objects[left].edit(0, pose, true);
+    let other = scene.objects[right].clone();
+    scene.objects.push(other.clone());
+    scene.validate().unwrap();
+    h.app.scene = scene;
+    h.app.selected = Some(mesh);
+    h.app.paste_pose(true, true);
+    let wing = &h.app.scene.objects[right];
+    assert_eq!(wing.keys[&0].scale.y, wing.pose.scale.y * 1.5);
+    assert_eq!(h.app.scene.objects.last().unwrap(), &other);
+}
+
+#[test]
+fn r6_mirror_uses_rest_axes_and_rolls_back_missing_pairs() {
+    let mut scene = astro3d::roblox::template("R6").unwrap();
+    let id = |name: &str| scene.objects.iter().position(|o| o.name == name).unwrap();
+    let (right, left) = (id("Right Arm"), id("Left Arm"));
+    scene.objects[right].name = "arm.R".into();
+    scene.objects[left].name = "arm.L".into();
+    let mut pose = scene.objects[right].pose;
+    pose.rotation += glam::Vec3::new(15., 22., 39.);
+    pose.position.x += 0.15;
+    scene.objects[right].edit(0, pose, true);
+    let mut h = Harness::new();
+    h.app.scene = scene;
+    h.app.selected = Some(right);
+    h.app.pose_scope = poses::Scope::Bone;
+    h.app.copy_pose();
+    h.app.seek(13);
+    h.app.paste_pose(true, false);
+    let world = h.app.scene.worlds(13.);
+    let mirror = glam::Mat4::from_scale(glam::Vec3::new(-1., 1., 1.));
+    assert!(world[left].abs_diff_eq(mirror * world[right] * mirror, 0.0001));
+    h.app.pose_scope = poses::Scope::Rig;
+    h.app.copy_pose();
+    h.app.scene.objects[left].name = "Unpaired".into();
+    h.app.seek(27);
+    let before = h.app.scene.clone();
+    h.app.paste_pose(true, false);
+    assert_eq!(before, h.app.scene);
+    assert!(h.app.message.as_ref().unwrap().0.contains("ausente"));
+}
