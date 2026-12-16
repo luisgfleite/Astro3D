@@ -59,10 +59,14 @@ impl Studio {
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             ui.add_space(9.);
                             let f = self.current();
-                            let has_key = self.selected.is_some_and(|i| {
-                                self.scene.objects[i].keys.contains_key(&f)
-                                    || self.scene.objects[i].morph_keys.contains_key(&f)
-                            });
+                            let has_key = if self.camera_view {
+                                self.scene.camera_keys.contains_key(&f)
+                            } else {
+                                self.selected.is_some_and(|i| {
+                                    self.scene.objects[i].keys.contains_key(&f)
+                                        || self.scene.objects[i].morph_keys.contains_key(&f)
+                                })
+                            };
                             if tool(
                                 ui,
                                 if has_key { "key_on" } else { "key" },
@@ -99,6 +103,7 @@ impl Studio {
                                 .objects
                                 .iter()
                                 .filter_map(|o| o.last_key())
+                                .chain(self.scene.camera_keys.keys().next_back())
                                 .max()
                                 .copied()
                                 .unwrap_or(1)
@@ -193,7 +198,13 @@ impl Studio {
                         .id_salt("tracks")
                         .auto_shrink([false, false])
                         .show(ui, |ui| {
-                            for (idx, o) in self.scene.objects.iter().enumerate() {
+                            let camera_row = self.camera_view || !self.scene.camera_keys.is_empty();
+                            let rows = camera_row
+                                .then_some(None)
+                                .into_iter()
+                                .chain(self.scene.objects.iter().enumerate().map(Some));
+                            for (row_index, entry) in rows.enumerate() {
+                                let idx = entry.map(|(id, _)| id);
                                 let (row, res) = ui.allocate_exact_size(
                                     vec2(ui.available_width(), 27.),
                                     Sense::click_and_drag(),
@@ -201,14 +212,18 @@ impl Studio {
                                 if !ui.is_rect_visible(row) {
                                     continue;
                                 }
-                                let active = self.selected == Some(idx);
+                                let active = if self.camera_view {
+                                    idx.is_none()
+                                } else {
+                                    idx.is_some() && self.selected == idx
+                                };
                                 let p = ui.painter_at(row);
                                 p.rect_filled(
                                     row,
                                     0,
                                     gray(if active {
                                         43
-                                    } else if idx % 2 == 1 {
+                                    } else if row_index % 2 == 1 {
                                         28
                                     } else {
                                         25
@@ -218,7 +233,9 @@ impl Studio {
                                 icon(
                                     &p,
                                     pos2(row.left() + 23., mid),
-                                    if o.joint { "key" } else { shape_icon(o.shape) },
+                                    entry.map_or("camera", |(_, o)| {
+                                        if o.joint { "key" } else { shape_icon(o.shape) }
+                                    }),
                                     15.,
                                     gray(if active { 240 } else { 160 }),
                                 );
@@ -227,7 +244,7 @@ impl Studio {
                                 p.with_clip_rect(label.intersect(ui.clip_rect())).text(
                                     pos2(row.left() + 39., mid),
                                     Align2::LEFT_CENTER,
-                                    &o.name,
+                                    entry.map_or("Câmera", |(_, o)| o.name.as_str()),
                                     font(12.),
                                     gray(if active { 241 } else { 178 }),
                                 );
@@ -238,12 +255,12 @@ impl Studio {
                                         Stroke::new(1_f32, gray(if active { 56 } else { 38 })),
                                     );
                                 }
-                                let frames = o
-                                    .keys
-                                    .keys()
-                                    .chain(o.morph_keys.keys())
-                                    .copied()
-                                    .collect::<std::collections::BTreeSet<_>>();
+                                let frames: std::collections::BTreeSet<u32> =
+                                    if let Some((_, o)) = entry {
+                                        o.keys.keys().chain(o.morph_keys.keys()).copied().collect()
+                                    } else {
+                                        self.scene.camera_keys.keys().copied().collect()
+                                    };
                                 if let (Some(a), Some(b)) = (frames.first(), frames.last()) {
                                     p.hline(
                                         x(*a as f32)..=x(*b as f32),
@@ -268,7 +285,10 @@ impl Studio {
                                             .find(|&k| (x(k as f32) - px).abs() < 7.)
                                     };
                                     if res.clicked() || res.drag_started() {
-                                        self.selected = Some(idx);
+                                        self.camera_view = idx.is_none();
+                                        if idx.is_some() {
+                                            self.selected = idx;
+                                        }
                                         let origin = if res.drag_started() {
                                             ui.input(|i| i.pointer.press_origin()).unwrap_or(pos)
                                         } else {
@@ -297,12 +317,16 @@ impl Studio {
                         });
                 });
                 if let Some((i, old, dest)) = moved {
-                    let obj = &mut self.scene.objects[i];
-                    if let Some(pose) = obj.keys.remove(&old) {
-                        obj.keys.insert(dest, pose);
-                    }
-                    if let Some(weights) = obj.morph_keys.remove(&old) {
-                        obj.morph_keys.insert(dest, weights);
+                    if let Some(index) = i {
+                        let obj = &mut self.scene.objects[index];
+                        if let Some(pose) = obj.keys.remove(&old) {
+                            obj.keys.insert(dest, pose);
+                        }
+                        if let Some(weights) = obj.morph_keys.remove(&old) {
+                            obj.morph_keys.insert(dest, weights);
+                        }
+                    } else if let Some(shot) = self.scene.camera_keys.remove(&old) {
+                        self.scene.camera_keys.insert(dest, shot);
                     }
                     self.drag_key = Some((i, dest));
                 }

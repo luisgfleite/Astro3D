@@ -22,13 +22,18 @@ impl View {
     }
     pub fn new(cam: Camera, w: usize, h: usize) -> Self {
         let [right, up, back] = cam.basis();
+        let zoom = if cam.ortho {
+            1.
+        } else {
+            (Camera::default_fov().to_radians() * 0.5).tan() / (cam.fov.to_radians() * 0.5).tan()
+        };
         Self {
             right,
             up,
             back,
             eye: cam.target + back * cam.distance,
             center: Vec2::new(w as f32, h as f32) * 0.5,
-            focal: (h as f32 * 1.37).min(w as f32 * 1.09),
+            focal: (h as f32 * 1.37).min(w as f32 * 1.09) * zoom,
             ortho: if cam.ortho { cam.distance } else { 0. },
             grid_step: 2_f32.powf((cam.distance / 20.).log2().round()),
         }
@@ -237,6 +242,15 @@ impl Renderer {
             })
     }
     pub fn render(&mut self, scene: &Scene, frame: f32, options: Options) -> Buffer {
+        self.render_view(scene, frame, scene.camera_at(frame), options)
+    }
+    pub fn render_view(
+        &mut self,
+        scene: &Scene,
+        frame: f32,
+        camera: Camera,
+        options: Options,
+    ) -> Buffer {
         let Options {
             width,
             height,
@@ -247,7 +261,7 @@ impl Renderer {
         } = options;
         let factor = if aa { 2 } else { 1 };
         let (w, h) = (width * factor, height * factor);
-        let view = View::new(scene.camera, w, h);
+        let view = View::new(camera, w, h);
         let mut samples = Samples::new(w * h);
         let mut shadows = vec![];
         let worlds = scene.worlds(frame);

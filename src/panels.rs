@@ -3,6 +3,15 @@ use astro3d::scene::Curve;
 use glam::Vec3;
 impl Studio {
     fn add_menu(&mut self, ui: &mut Ui) {
+        if ui.button("Câmera da cena   C").clicked() {
+            ui.close_menu();
+            self.camera_view = true;
+            if self.scene.camera_keys.is_empty() {
+                self.record_camera(self.scene.camera);
+            }
+            self.redraw = true;
+        }
+        ui.separator();
         for kind in Primitive::BUILTINS {
             if ui.button(kind.label()).clicked() {
                 let mut obj = Object::new(kind);
@@ -224,7 +233,12 @@ impl Studio {
                     ui.label(RichText::new(msg.chars().take(125).collect::<String>()).size(12.).color(gray(244))).on_hover_text(msg);
                     ctx.request_repaint_after(Duration::from_secs(1));
                 }else{
-                    ui.label(RichText::new("Botão direito  Orbitar      •      Shift + direito  Deslocar      •      Roda  Zoom      •      F  Enquadrar").size(11.5).color(gray(160)));
+                    let hint=if self.camera_view {
+                        "C  Vista livre      •      Botão direito  Orbitar      •      Shift + direito  Deslocar      •      Roda  Zoom      •      I  Gravar"
+                    } else {
+                        "Botão direito  Orbitar      •      Shift + direito  Deslocar      •      Roda  Zoom      •      F  Enquadrar      •      C  Câmera"
+                    };
+                    ui.label(RichText::new(hint).size(11.5).color(gray(160)));
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center),|ui|{
                     let (v,f)=self.renderer.stats();
@@ -251,6 +265,7 @@ impl Studio {
                         ui.menu_button(RichText::new("+").size(16.), |ui| self.add_menu(ui))
                             .response
                             .on_hover_text("Adicionar objeto");
+                        if ui.selectable_label(self.camera_view,"Câmera").on_hover_text("Câmera e vista livre · C").clicked(){self.toggle_camera();}
                     });
                 });
                 ui.add_space(4.);
@@ -274,7 +289,7 @@ impl Studio {
                                 for (idx,depth) in rows{
                                     let obj=&mut self.scene.objects[idx];
                                     let indent=depth.min(6) as f32*8.;
-                                    let selected = self.selected == Some(idx);
+                                    let selected = !self.camera_view && self.selected == Some(idx);
                                     let (r, _) = ui.allocate_exact_size(
                                         vec2(ui.available_width(), 30.),
                                         Sense::hover(),
@@ -285,9 +300,11 @@ impl Studio {
                                         Sense::click(),
                                     );
                                     if btn.clicked() {
+                                        self.camera_view=false;
                                         self.selected = Some(idx);
                                     }
                                     if btn.double_clicked() {
+                                        self.camera_view=false;
                                         self.selected = Some(idx);
                                         self.scene.camera.target = worlds[idx].w_axis.truncate();
                                     }
@@ -354,6 +371,10 @@ impl Studio {
                 );
                 line(ui);
                 ui.add_space(3.);
+                if self.camera_view {
+                    self.camera_panel(ui);
+                    return;
+                }
                 ui.horizontal(|ui| {
                     title(ui, "sliders", "Propriedades");
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {

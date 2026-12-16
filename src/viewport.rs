@@ -49,10 +49,27 @@ fn gizmo_for(
 }
 
 impl Studio {
+    pub fn upload_view(&mut self, ctx: &Context) {
+        let size = [self.buffer.w, self.buffer.h];
+        let image = if self.buffer.rgb {
+            ColorImage::from_rgb(size, &self.buffer.pixels)
+        } else {
+            ColorImage::from_gray(size, &self.buffer.pixels)
+        };
+        if let Some(texture) = &mut self.texture {
+            texture.set(image, TextureOptions::LINEAR);
+        } else {
+            self.texture = Some(ctx.load_texture("viewport", image, TextureOptions::LINEAR));
+        }
+    }
     pub fn viewport(&mut self, ctx: &Context) {
         CentralPanel::default()
             .frame(Frame::new().fill(gray(30)))
             .show(ctx, |ui| {
+                if self.camera_view || (self.playing && !self.scene.camera_keys.is_empty()){
+                    self.camera_preview(ui);
+                    return;
+                }
                 let r = ui.max_rect();
                 let response = ui.interact(r, Id::new("view"), Sense::click_and_drag());
                 let view = View::new(self.scene.camera, r.width() as usize, r.height() as usize);
@@ -196,9 +213,10 @@ impl Studio {
                     (r.height() * factor) as usize,
                 );
                 if self.redraw || self.buffer.w != w || self.buffer.h != h || rotate || transform {
-                    self.buffer = self.renderer.render(
+                    self.buffer = self.renderer.render_view(
                         &self.scene,
                         self.frame,
+                        self.scene.camera,
                         Options {
                             width: w,
                             height: h,
@@ -208,13 +226,7 @@ impl Studio {
                             aa: !moving,
                         },
                     );
-                    let image = if self.buffer.rgb { ColorImage::from_rgb([w,h],&self.buffer.pixels) } else { ColorImage::from_gray([w, h], &self.buffer.pixels) };
-                    if let Some(t) = &mut self.texture {
-                        t.set(image, TextureOptions::LINEAR);
-                    } else {
-                        self.texture =
-                            Some(ctx.load_texture("viewport", image, TextureOptions::LINEAR));
-                    }
+                    self.upload_view(ctx);
                     self.redraw = false;
                 }
                 let painter = ui.painter_at(r);

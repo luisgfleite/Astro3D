@@ -269,7 +269,7 @@ fn apply(dom: &WeakDom, seq: &Instance, scene: &mut Scene) -> Result<()> {
             })
         })
         .unwrap_or(60);
-    if scene.objects.iter().all(|o| o.last_key().is_none()) {
+    if scene.camera_keys.is_empty() && scene.objects.iter().all(|o| o.last_key().is_none()) {
         scene.fps = fps;
     }
     let mut last = 1;
@@ -313,6 +313,7 @@ fn apply(dom: &WeakDom, seq: &Instance, scene: &mut Scene) -> Result<()> {
             .objects
             .iter()
             .filter_map(|o| o.last_key().copied())
+            .chain(scene.camera_keys.keys().next_back().copied())
             .max()
             .unwrap_or(1),
     );

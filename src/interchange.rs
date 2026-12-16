@@ -56,7 +56,7 @@ pub fn apply_clip(path: &Path, scene: &mut Scene, clip: usize) -> Result<()> {
         !targets.is_empty(),
         "Abra um rig antes de aplicar a animação"
     );
-    if next.objects.iter().all(|o| o.last_key().is_none()) {
+    if next.camera_keys.is_empty() && next.objects.iter().all(|o| o.last_key().is_none()) {
         next.fps = source.fps;
     }
     let convert = |f: u32| (f * next.fps + source.fps / 2) / source.fps;
@@ -64,6 +64,7 @@ pub fn apply_clip(path: &Path, scene: &mut Scene, clip: usize) -> Result<()> {
         next.objects
             .iter()
             .filter_map(|o| o.last_key().copied())
+            .chain(next.camera_keys.keys().next_back().copied())
             .max()
             .unwrap_or(1),
     );
@@ -166,7 +167,7 @@ fn parse(path: &Path, clip: usize) -> Result<Scene> {
     }
     let get = |b: gltf::Buffer<'_>| data.get(b.index()).map(Vec::as_slice);
     ensure!(
-        (1..=1024).contains(&doc.nodes().len()),
+        (1..=1025).contains(&doc.nodes().len()),
         "Use entre 1 e 1024 nós"
     );
     for a in doc.accessors() {
@@ -539,6 +540,46 @@ fn parse(path: &Path, clip: usize) -> Result<Scene> {
         if let (Some(fps), Some(end)) = (meta["astroFps"].as_u64(), meta["astroEnd"].as_u64()) {
             scene.fps = u32::try_from(fps)?;
             scene.end = u32::try_from(end)?;
+        }
+    }
+    if let Some(node) = doc.nodes().find(|n| n.camera().is_some()) {
+        let i = node.index();
+        if let Some(track) = meta.get("astroCamera")
+            && i + 1 == scene.objects.len()
+            && node.name() == Some("Astro3D Camera")
+            && node.mesh().is_none()
+            && node.children().next().is_none()
+            && !scene.objects[i].joint
+        {
+            scene.camera_keys = serde_json::from_value(track["keys"].clone())?;
+            scene.camera_curve = serde_json::from_value(track["curve"].clone())?;
+            scene.objects.pop();
+        } else {
+            scene.validate()?;
+            let mut camera = crate::scene::Camera::default();
+            match node.camera().unwrap().projection() {
+                gltf::camera::Projection::Perspective(p) => {
+                    camera.fov = p.yfov().to_degrees().clamp(1., 179.);
+                    camera.distance = 1.;
+                }
+                gltf::camera::Projection::Orthographic(p) => {
+                    camera.ortho = true;
+                    camera.distance = (p.ymag() * 2.74).clamp(0.1, 100000.);
+                }
+            }
+            let moving = std::iter::successors(Some(i), |&id| scene.objects[id].parent)
+                .any(|id| !scene.objects[id].keys.is_empty());
+            for f in 0..=if moving { scene.end } else { 0 } {
+                let world = scene.worlds(f as f32)[i];
+                let (_, q, eye) = world.to_scale_rotation_translation();
+                let (yaw, pitch, roll) = q.to_euler(glam::EulerRot::YXZ);
+                camera.yaw = yaw;
+                camera.pitch = -pitch;
+                camera.roll = roll;
+                camera.target = eye - q * Vec3::Z * camera.distance;
+                scene.camera_keys.insert(f, camera);
+            }
+            scene.camera_curve = crate::scene::Curve::Linear;
         }
     }
     scene.validate()?;

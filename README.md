@@ -1,6 +1,6 @@
 # Astro3D
 
-**[Download for Windows x64](https://github.com/luisgfleite/Astro3D/releases/download/v0.5.0/Astro3D-0.5.0-windows-x64.zip)** · [Release v0.5.0](https://github.com/luisgfleite/Astro3D/releases/tag/v0.5.0) · [Leia em português](README.pt-BR.md)
+**[Download for Windows x64](https://github.com/luisgfleite/Astro3D/releases/download/v0.6.0/Astro3D-0.6.0-windows-x64.zip)** · [Release v0.6.0](https://github.com/luisgfleite/Astro3D/releases/tag/v0.6.0) · [Leia em português](README.pt-BR.md)
 
 Astro3D is a 3D editor written in Rust with a monochrome interface. Build a model from primitives, edit it in the viewport, then animate objects or pose a skinned character on the timeline. Use the desktop editor, run the same workflow from the command line, or connect an agent through MCP.
 
@@ -13,7 +13,18 @@ Astro3D is a 3D editor written in Rust with a monochrome interface. Build a mode
 3. Right-drag to orbit, **Shift + right-drag** to pan, and scroll to zoom. Click an object in the viewport or the **Cena** panel to select it.
 4. Use **Arquivo → Abrir…** (File → Open) to open [turn.astro](examples/turn.astro), a simple one-turn animation. Open [orbital.astro](examples/orbital.astro) to inspect the full demo project.
 
-The desktop interface in v0.5 is in Brazilian Portuguese. This guide includes the menu labels you’ll see on screen.
+The desktop interface in v0.6 is in Brazilian Portuguese. This guide includes the menu labels you’ll see on screen.
+
+## Animate the camera
+
+Open [camera.astro](examples/camera.astro) and press **Space**. Over five seconds the camera moves toward the planet, rises above the rings and pulls back. Drag diamonds on the **Câmera** track to adjust the timing.
+
+1. Frame your scene at frame 0 and choose **Adicionar → Câmera da cena**. You can also press **C** and record the first key with **I**.
+2. Move to another frame and right-drag to orbit. Use **Shift + right-drag** to pan and the wheel to move closer or farther away. Camera edits automatically key the current frame.
+3. Adjust vertical field of view, roll and projection in the **Câmera** panel. Choose **Suave** for easing, **Linear** for uniform interpolation or **Constante** for cuts. **Shift+I** removes the current key. **Ctrl+Z** undoes the edit.
+4. Press **C** to work on objects in the free view. Return with **C** and choose **Usar vista livre** to capture that angle. The 16:9 preview matches the editor's MP4 aspect ratio.
+
+Each scene has one camera track. PNG, GIF and MP4 sample the camera at the output aspect ratio. GLB and glTF include animated camera position and rotation with the initial projection. Astro3D restores lens changes from file extras. See the [Astro3D skill](skills/astro3d/SKILL.md) for CLI and MCP workflows.
 
 ## Animate a blink
 
@@ -111,8 +122,6 @@ Select an object or bone and press **Q** for all three controls. Drag the **arro
 | **OBJ** | Import mesh geometry or export the current pose |
 | **FORMA** | Import geometry from a script through the optional Sculta CLI |
 
-MP4, GIF and PNG use the editor camera.
-
 ### Export an MP4
 
 Choose **Exportar → Vídeo 1920 × 1080 .mp4**, pick a destination and save. Astro3D includes the H.264 encoder. Export starts at frame 0 and stops just before **Fim** (End). At 24 fps, an end frame of 120 gives you 5 seconds of video. **Cancelar** preserves the previous file.
@@ -134,7 +143,7 @@ $cli = ".\astro-cli.exe"
 & $cli export examples/wave.astro wave.mp4 1280 720
 ```
 
-Use `& $cli --help` to see every command. [turn.astro](examples/turn.astro) shows how to describe a scene in JSON. The Y axis points up, object rotations use degrees, and camera angles use radians. Keyframes contain complete poses. Omitted values default to zero position, zero rotation and unit scale.
+Use `& $cli --help` to see every command. [turn.astro](examples/turn.astro) shows how to describe a scene in JSON. The Y axis points up, object rotations use degrees, and camera yaw, pitch and roll use radians. Vertical field of view uses degrees. Keyframes contain complete poses. Omitted values default to zero position, zero rotation and unit scale.
 
 ### Connect an MCP client
 
@@ -160,7 +169,7 @@ cargo build --release --locked
 
 Run `cargo test --release --locked` for the test suite. The desktop build was tested on Windows x64. The 3D rasterizer runs on the CPU and the desktop window uses OpenGL.
 
-## Limits in 0.5
+## Limits in 0.6
 
 The editor works with existing rigs. It supports up to four weights per vertex, positive scales and one active clip sampled on the frame grid. Use local glTF buffers in the model folder. The renderer uses opaque RGB base color with repeating UVs. Constraints, IK controls, weight painting and automatic retargeting are outside this release.
 

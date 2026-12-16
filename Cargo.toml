@@ -1,6 +1,6 @@
 [package]
 name = "astro3d"
-version = "0.5.0"
+version = "0.6.0"
 edition = "2024"
 description = "Monochrome desktop 3D modeling, animation and headless rendering"
 publish = false

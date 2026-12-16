@@ -354,8 +354,68 @@ pub fn glb(scene: &Scene, path: &Path) -> Result<()> {
         }
     }
     ensure!(!nodes.is_empty(), "Nenhum objeto visível");
+    let camera = if scene.camera_keys.is_empty() {
+        None
+    } else {
+        let first = scene.camera_at(0.);
+        let index = nodes.len();
+        roots.push(index);
+        nodes.push(json!({"name":"Astro3D Camera","camera":0,"translation":first.position(),"rotation":first.rotation()}));
+        if scene.camera_keys.len() > 1 {
+            let count = scene.end as usize + 1;
+            let input = bin.append(
+                "SCALAR",
+                count,
+                (0..=scene.end).map(|f| (f as f32 / scene.fps as f32).to_le_bytes()),
+                None,
+            );
+            bin.accessors[input]["min"] = json!([0.]);
+            bin.accessors[input]["max"] = json!([scene.end as f32 / scene.fps as f32]);
+            let shots: Vec<_> = (0..=scene.end).map(|f| scene.camera_at(f as f32)).collect();
+            let position = bin.append(
+                "VEC3",
+                count,
+                shots
+                    .iter()
+                    .flat_map(|c| c.position().to_array())
+                    .map(f32::to_le_bytes),
+                None,
+            );
+            let rotation = bin.append(
+                "VEC4",
+                count,
+                shots
+                    .iter()
+                    .flat_map(|c| c.rotation().to_array())
+                    .map(f32::to_le_bytes),
+                None,
+            );
+            for (path, output) in [("translation", position), ("rotation", rotation)] {
+                channels
+                    .push(json!({"sampler":samplers.len(),"target":{"node":index,"path":path}}));
+                let interpolation = if scene.camera_curve == Curve::Step {
+                    "STEP"
+                } else {
+                    "LINEAR"
+                };
+                samplers.push(json!({"input":input,"output":output,"interpolation":interpolation}));
+            }
+        }
+        let projection = if first.ortho {
+            let half = first.distance / 2.74;
+            json!({"type":"orthographic","orthographic":{"xmag":half*16./9.,"ymag":half,"znear":0.01,"zfar":1000000.}})
+        } else {
+            json!({"type":"perspective","perspective":{"yfov":first.fov.to_radians(),"aspectRatio":16./9.,"znear":0.01}})
+        };
+        Some(projection)
+    };
     let mut root = json!({"asset":{"version":"2.0","generator":"Astro3D"},"scene":0,"scenes":[{"nodes":roots}],"nodes":nodes,"extras":{"astroFps":scene.fps,"astroEnd":scene.end}});
     root["extras"]["astroStyle"] = json!(scene.style);
+    if let Some(camera) = camera {
+        root["cameras"] = json!([camera]);
+        root["extras"]["astroCamera"] =
+            json!({"keys":scene.camera_keys,"curve":scene.camera_curve});
+    }
     if !textures.is_empty() {
         // Write image views last so accessor indices stay aligned with their views.
         let mut images = Vec::new();

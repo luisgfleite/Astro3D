@@ -154,6 +154,8 @@ impl Scene {
         let mut next = self.clone();
         if offset == 0 {
             next.style = other.style;
+            next.camera_keys = std::mem::take(&mut other.camera_keys);
+            next.camera_curve = other.camera_curve;
             next.fps = other.fps;
             next.end = other.end;
         }

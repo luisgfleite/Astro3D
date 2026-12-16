@@ -107,6 +107,48 @@ fn select_scrub_and_edit() {
     assert!(h.app.scene.objects[2].keys.contains_key(&61));
 }
 #[test]
+fn camera_keys_drag_and_undo_independently_of_the_free_view() {
+    let mut h = Harness::new();
+    let original = h.app.scene.camera;
+    let object_keys = h.app.scene.objects[0].keys.clone();
+    h.press(Key::C, Modifiers::NONE);
+    assert!(h.app.camera_view);
+    h.press(Key::I, Modifiers::NONE);
+    h.app.seek(30);
+    let from = pos2(500., 410.);
+    h.step(vec![Event::PointerMoved(from)], Modifiers::NONE);
+    for pressed in [true, false] {
+        let pos = if pressed { from } else { from + vec2(65., 10.) };
+        h.step(
+            vec![Event::PointerButton {
+                pos,
+                button: PointerButton::Secondary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            }],
+            Modifiers::NONE,
+        );
+        if pressed {
+            h.step(
+                vec![Event::PointerMoved(from + vec2(65., 10.))],
+                Modifiers::NONE,
+            );
+        }
+    }
+    assert_ne!(h.app.scene.camera_keys[&30].yaw, original.yaw);
+    h.mouse(pos2(421., 779.), pos2(498., 779.));
+    assert!(h.app.scene.camera_keys.contains_key(&40));
+    h.press(Key::I, Modifiers::SHIFT);
+    assert!(!h.app.scene.camera_keys.contains_key(&40));
+    h.press(Key::Z, Modifiers::COMMAND);
+    assert!(h.app.scene.camera_keys.contains_key(&40));
+    h.press(Key::C, Modifiers::NONE);
+    assert!(!h.app.camera_view);
+    assert_eq!(h.app.scene.camera, original);
+    assert_eq!(h.app.scene.objects[0].keys, object_keys);
+}
+
+#[test]
 fn playback_and_retime() {
     let mut h = Harness::new();
     h.click(pos2(556., 715.));

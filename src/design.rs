@@ -172,6 +172,10 @@ pub fn icon(p: &Painter, c: Pos2, id: &str, size: f32, col: Color32) {
                 .collect();
             p.add(Shape::line(pts, st));
         }
+        "camera" => {
+            line(&[(2., 6.), (15., 6.), (15., 18.), (2., 18.), (2., 6.)]);
+            line(&[(15., 10.), (22., 6.), (22., 18.), (15., 14.)]);
+        }
         "layers" => {
             line(&[(2., 8.), (12., 3.), (22., 8.), (12., 13.), (2., 8.)]);
             for y in [12., 16.] {

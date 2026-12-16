@@ -1,4 +1,5 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
+mod camera;
 mod design;
 mod gizmo;
 mod panels;
@@ -90,7 +91,8 @@ struct Studio {
     help: bool,
     screenshot: Option<PathBuf>,
     frames: u32,
-    drag_key: Option<(usize, u32)>,
+    camera_view: bool,
+    drag_key: Option<(Option<usize>, u32)>,
 }
 impl Studio {
     fn new(ctx: &Context, mut args: impl Iterator<Item = std::ffi::OsString>) -> Self {
@@ -131,6 +133,7 @@ impl Studio {
             job: None,
             extrusion: None,
             selected: (!scene.objects.is_empty()).then_some(0),
+            camera_view: !scene.camera_keys.is_empty(),
             saved: scene.clone(),
             scene,
             path,
@@ -191,7 +194,9 @@ impl Studio {
     fn key(&mut self) {
         let f = self.current();
         self.seek(f);
-        if let Some(i) = self.selected {
+        if self.camera_view {
+            self.record_camera(self.scene.camera_at(f as f32));
+        } else if let Some(i) = self.selected {
             let o = &mut self.scene.objects[i];
             o.keys.insert(f, o.at(f as f32));
             if !o.morphs.is_empty() {
@@ -202,7 +207,9 @@ impl Studio {
     fn unkey(&mut self) {
         let f = self.current();
         self.seek(f);
-        if let Some(i) = self.selected {
+        if self.camera_view {
+            self.scene.camera_keys.remove(&f);
+        } else if let Some(i) = self.selected {
             self.scene.objects[i].remove_key(f);
         }
     }
@@ -230,6 +237,7 @@ impl Studio {
             obj.name = format!("{base}.{count:03}");
             count += 1;
         }
+        self.camera_view = false;
         self.selected = Some(self.scene.objects.len());
         self.scene.objects.push(obj);
         self.tool = Tool::Move;
@@ -321,6 +329,7 @@ impl Studio {
         self.name = name;
         self.path = path;
         self.saved = scene.clone();
+        self.camera_view = !scene.camera_keys.is_empty();
         self.scene = scene;
         self.selected = (!self.scene.objects.is_empty()).then_some(0);
         self.seek(0);
@@ -364,6 +373,7 @@ impl Studio {
     fn insert_scene(&mut self, incoming: anyhow::Result<Scene>) {
         match incoming.and_then(|s| self.scene.merge(s)) {
             Ok(i) => {
+                self.camera_view = i == 0 && !self.scene.camera_keys.is_empty();
                 self.selected = (i < self.scene.objects.len()).then_some(i);
                 self.seek(0);
                 self.tool = Tool::Select;
@@ -514,10 +524,13 @@ impl Studio {
             if pressed(Key::Y) {
                 self.restore(true);
             }
-            if pressed(Key::D) {
+            if pressed(Key::D) && !self.camera_view {
                 self.duplicate();
             }
             return;
+        }
+        if pressed(Key::C) || (self.camera_view && pressed(Key::Escape)) {
+            self.toggle_camera();
         }
         if pressed(Key::B) {
             self.bones = !self.bones;
@@ -526,12 +539,12 @@ impl Studio {
             self.play();
         }
         if pressed(Key::Home) {
-            frame_all(&mut self.scene, self.frame, None);
+            self.frame_view(None);
         }
         if pressed(Key::F) {
-            frame_all(&mut self.scene, self.frame, self.selected);
+            self.frame_view(self.selected);
         }
-        if pressed(Key::Delete) {
+        if pressed(Key::Delete) && !self.camera_view {
             self.delete();
         }
         if pressed(Key::I) {
@@ -628,6 +641,7 @@ impl Studio {
                         ("Roda", "Zoom"),
                         ("Q  G  R  S", "Selecionar, mover, girar e escalar"),
                         ("X  Y  Z", "Fixar ou soltar eixo"),
+                        ("C", "Alternar câmera e vista livre"),
                         ("B", "Mostrar ou ocultar ossos"),
                         ("Alt+C  /  Alt+V", "Copiar ou colar pose"),
                         ("Alt+Shift+V", "Colar pose espelhada"),

@@ -1,6 +1,6 @@
 # Astro3D
 
-**[Baixar para Windows x64](https://github.com/luisgfleite/Astro3D/releases/download/v0.5.0/Astro3D-0.5.0-windows-x64.zip)** · [Versão v0.5.0](https://github.com/luisgfleite/Astro3D/releases/tag/v0.5.0) · [Read in English](README.md)
+**[Baixar para Windows x64](https://github.com/luisgfleite/Astro3D/releases/download/v0.6.0/Astro3D-0.6.0-windows-x64.zip)** · [Versão v0.6.0](https://github.com/luisgfleite/Astro3D/releases/tag/v0.6.0) · [Read in English](README.md)
 
 Astro3D é um editor 3D feito em Rust com interface monocromática. Monte um modelo com primitivas, edite as formas no visor e anime objetos e personagens com esqueleto na linha do tempo. Você pode usar o aplicativo, automatizar o fluxo pelo terminal ou conectar um agente via MCP.
 
@@ -12,6 +12,17 @@ Astro3D é um editor 3D feito em Rust com interface monocromática. Monte um mod
 2. Abra **astro3d.exe**. A cena **Orbital** já vem carregada. Pressione **Espaço** para assistir à animação de cinco segundos.
 3. Arraste com o botão direito para orbitar, use **Shift + botão direito** para deslocar a vista e gire a roda do mouse para aproximar ou afastar. Clique no visor ou no painel **Cena** para selecionar um objeto.
 4. Use **Arquivo → Abrir…** para explorar [turn.astro](examples/turn.astro), um exemplo simples de giro, ou [orbital.astro](examples/orbital.astro), o projeto completo da demonstração.
+
+## Anime a câmera
+
+Abra [camera.astro](examples/camera.astro) e pressione **Espaço**. Durante cinco segundos a câmera se aproxima do planeta, passa por cima dos anéis e recua. Arraste os losangos da faixa **Câmera** para mudar o ritmo.
+
+1. No seu projeto, enquadre a cena no quadro 0 e escolha **Adicionar → Câmera da cena**. Também dá para pressionar **C** e gravar a primeira chave com **I**.
+2. Vá a outro quadro e arraste com o botão direito para orbitar. Use **Shift + botão direito** para deslocar o alvo e a roda para aproximar ou afastar. A câmera grava os ajustes no quadro atual.
+3. No painel **Câmera**, ajuste o campo de visão, o giro lateral e a projeção. Escolha **Suave** para acelerar e desacelerar, **Linear** para variar os valores uniformemente ou **Constante** para fazer cortes. **Shift+I** apaga a chave atual. **Ctrl+Z** desfaz.
+4. Pressione **C** para editar objetos na vista livre. Volte com **C** e escolha **Usar vista livre** se quiser gravar aquele ângulo. A prévia 16:9 corresponde ao formato do MP4 do editor.
+
+A cena tem uma faixa de câmera. PNG, GIF e MP4 usam o enquadramento do quadro renderizado e a proporção da saída. GLB e glTF incluem posição e rotação animadas com a projeção inicial. O Astro3D recupera as mudanças de lente pelos dados extras do arquivo. Veja a [skill de desenvolvimento 3D](skills/astro3d/SKILL.md) para trabalhar com a CLI e o MCP.
 
 ## Anime uma piscada
 
@@ -109,8 +120,6 @@ Selecione um objeto ou osso e pressione **Q** para ver os três controles juntos
 | **OBJ** | Importar uma malha ou exportar a pose atual |
 | **FORMA** | Importar geometria de um script pela CLI opcional do Sculta |
 
-MP4, GIF e PNG usam a câmera do editor.
-
 ### Exporte um MP4
 
 Escolha **Exportar → Vídeo 1920 × 1080 .mp4**, selecione a pasta e salve. O Astro3D inclui o codificador H.264. A exportação usa os quadros de 0 até o anterior a **Fim**. Com **Fim** em 120 e 24 fps, o vídeo dura 5 segundos. **Cancelar** preserva o arquivo anterior.
@@ -132,7 +141,7 @@ $cli = ".\astro-cli.exe"
 & $cli export examples/wave.astro aceno.mp4 1280 720
 ```
 
-Execute `& $cli --help` para ver todos os comandos. [turn.astro](examples/turn.astro) mostra como escrever uma cena em JSON. O eixo Y aponta para cima, as rotações dos objetos usam graus e os ângulos da câmera usam radianos. Cada chave guarda uma pose completa. Campos omitidos assumem posição e rotação zero e escala unitária.
+Execute `& $cli --help` para ver todos os comandos. [turn.astro](examples/turn.astro) mostra como escrever uma cena em JSON. O eixo Y aponta para cima, as rotações dos objetos usam graus e a câmera usa radianos para órbita, inclinação e giro, com o campo de visão vertical em graus. Cada chave guarda uma pose completa. Campos omitidos assumem posição e rotação zero e escala unitária.
 
 ### Conecte um cliente MCP
 
@@ -158,7 +167,7 @@ cargo build --release --locked
 
 Use `cargo test --release --locked` para rodar os testes. O aplicativo foi validado no Windows x64. O rasterizador 3D roda na CPU e a janela usa OpenGL.
 
-## Limites da versão 0.5
+## Limites da versão 0.6
 
 O editor trabalha com rigs prontos. Aceita até quatro influências por vértice, escalas positivas e um clipe ativo por vez, amostrado nos quadros da cena. Mantenha os buffers locais do glTF na pasta do modelo. O renderizador usa cor base RGB opaca com repetição de UVs. Restrições, controles de cinemática inversa, pintura de pesos e adaptação automática entre esqueletos diferentes ficam fora desta versão.
 

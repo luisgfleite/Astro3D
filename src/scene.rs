@@ -224,6 +224,8 @@ pub struct Camera {
     pub target: Vec3,
     pub yaw: f32,
     pub pitch: f32,
+    pub roll: f32,
+    pub fov: f32,
     pub distance: f32,
     pub ortho: bool,
 }
@@ -233,14 +235,49 @@ impl Default for Camera {
             target: Vec3::new(0., 1.55, 0.),
             yaw: 0.34,
             pitch: 0.29,
+            roll: 0.,
+            fov: Self::default_fov(),
             distance: 8.8,
             ortho: false,
         }
     }
 }
 impl Camera {
+    pub fn default_fov() -> f32 {
+        2. * (0.5_f32 / 1.37).atan().to_degrees()
+    }
+    pub fn rotation(self) -> Quat {
+        Quat::from_rotation_y(self.yaw)
+            * Quat::from_rotation_x(-self.pitch)
+            * Quat::from_rotation_z(self.roll)
+    }
+    pub fn position(self) -> Vec3 {
+        self.target + self.rotation() * Vec3::Z * self.distance
+    }
+    fn valid(self) -> bool {
+        self.target.is_finite()
+            && self.target.abs().max_element() <= 1e5
+            && self.yaw.is_finite()
+            && self.pitch.is_finite()
+            && self.roll.is_finite()
+            && (1.0..=179.).contains(&self.fov)
+            && (0.1..=100000.).contains(&self.distance)
+    }
+    fn lerp(self, other: Self, t: f32) -> Self {
+        // Keep angles unwrapped so an authored 360-degree orbit survives.
+        let mix = |a: f32, b: f32| a + (b - a) * t;
+        Self {
+            target: self.target.lerp(other.target, t),
+            yaw: mix(self.yaw, other.yaw),
+            pitch: mix(self.pitch, other.pitch),
+            roll: mix(self.roll, other.roll),
+            distance: mix(self.distance, other.distance),
+            fov: mix(self.fov, other.fov),
+            ortho: self.ortho,
+        }
+    }
     pub fn basis(self) -> [Vec3; 3] {
-        let q = Quat::from_rotation_y(self.yaw) * Quat::from_rotation_x(-self.pitch);
+        let q = self.rotation();
         [q * Vec3::X, q * Vec3::Y, q * Vec3::Z]
     }
 }
@@ -251,6 +288,9 @@ pub struct Scene {
     pub style: crate::appearance::Style,
     pub version: u32,
     pub camera: Camera,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub camera_keys: BTreeMap<u32, Camera>,
+    pub camera_curve: Curve,
     pub fps: u32,
     pub end: u32,
     pub objects: Vec<Object>,
@@ -261,6 +301,8 @@ impl Default for Scene {
             style: Default::default(),
             version: 1,
             camera: Camera::default(),
+            camera_keys: BTreeMap::new(),
+            camera_curve: Curve::Smooth,
             fps: 24,
             end: 120,
             objects: vec![],
@@ -268,6 +310,30 @@ impl Default for Scene {
     }
 }
 impl Scene {
+    pub fn camera_at(&self, frame: f32) -> Camera {
+        let f = frame.floor() as u32;
+        let Some((&a, &cam)) = self.camera_keys.range(..=f).next_back() else {
+            return self
+                .camera_keys
+                .values()
+                .next()
+                .copied()
+                .unwrap_or(self.camera);
+        };
+        let Some((&b, &next)) = self
+            .camera_keys
+            .range((std::ops::Bound::Excluded(f), std::ops::Bound::Unbounded))
+            .next()
+        else {
+            return cam;
+        };
+        let t = (frame - a as f32) / (b - a) as f32;
+        match self.camera_curve {
+            Curve::Step => cam,
+            Curve::Linear => cam.lerp(next, t),
+            Curve::Smooth => cam.lerp(next, t * t * (3. - 2. * t)),
+        }
+    }
     pub fn demo() -> Self {
         let mut knot = Object::new(Shape::Knot);
         knot.name = "Nó orbital".into();
@@ -328,13 +394,12 @@ impl Scene {
             (1..=120).contains(&self.fps) && (1..=36000).contains(&self.end),
             "FPS ou duração inválida"
         );
-        let c = self.camera;
         ensure!(
-            c.target.is_finite()
-                && c.target.abs().max_element() <= 1e5
-                && c.yaw.is_finite()
-                && c.pitch.is_finite()
-                && (0.1..=100000.).contains(&c.distance),
+            self.camera.valid()
+                && self
+                    .camera_keys
+                    .iter()
+                    .all(|(&f, c)| f <= self.end && c.valid()),
             "Câmera inválida"
         );
         ensure!(self.objects.len() <= 1024, "Limite de 1024 objetos");

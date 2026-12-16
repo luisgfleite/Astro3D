@@ -17,15 +17,15 @@ fn tools() -> Value {
         "properties":{
             "scene":{
                 "type":"object","required":["objects"],
-                "description":"Astro3D scene. Y up. fps=24, end=120. Camera optional: {target:[0,1.55,0],yaw:0.34,pitch:0.29,distance:8.8}. Object fields: name, shape (cube, sphere, plane, cone, cylinder, torus, knot), pose, keys (map frame string to full pose), curve (linear, smooth, step), tone and metal (0..1), thickness, twist, taper, segments. Each pose has position [x,y,z], rotation [x,y,z] in degrees and scale [x,y,z]. Defaults are zero and unit scale. When animated, keys override pose. For a turn use keys 0 and 120 with Y rotations 0 and 360.",
-                "properties":{"objects":{"type":"array","items":{"type":"object"}},"fps":{"type":"integer"},"end":{"type":"integer"},"camera":{"type":"object"}}
+                "description":"Astro3D scene. Y up. fps=24, end=120. Camera optional: {target:[0,1.55,0],yaw:0.34,pitch:0.29,roll:0,distance:8.8,fov:40,ortho:false}. Angles in radians except vertical fov in degrees. camera_keys maps frame strings to complete cameras. camera_curve is linear, smooth or step. Object fields: name, shape (cube, sphere, plane, cone, cylinder, torus, knot), pose, keys (map frame string to full pose), curve (linear, smooth, step), tone and metal (0..1), thickness, twist, taper, segments. Each pose has position [x,y,z], rotation [x,y,z] in degrees and scale [x,y,z]. Defaults are zero and unit scale. When animated, keys override pose. For a turn use keys 0 and 120 with Y rotations 0 and 360.",
+                "properties":{"objects":{"type":"array","items":{"type":"object"}},"fps":{"type":"integer"},"end":{"type":"integer"},"camera":{"type":"object"},"camera_keys":{"type":"object"},"camera_curve":{"enum":["smooth","linear","step"]}}
             },
             "frame":{"type":"integer","minimum":0,"default":0}
         },
         "required":["scene"],"additionalProperties":false
     });
     json!({"tools":[
-        {"name":"astro_preview","description":"Validate a scene, inspect the pose of each object and render a monochrome PNG without writing files.","inputSchema":schema,"annotations":{"readOnlyHint":true}},
+        {"name":"astro_preview","description":"Validate a scene, inspect the pose of each object and render a PNG without writing files.","inputSchema":schema,"annotations":{"readOnlyHint":true}},
         {"name":"astro_build","description":"Create a new folder in the configured output directory with the editable .astro project, animated .glb, and preview.png. Returns the path and preview.","inputSchema":schema,"annotations":{"destructiveHint":false,"openWorldHint":false}}
     ]})
 }
@@ -51,7 +51,7 @@ fn call(root: &Path, name: &str, mut args: Value) -> Result<Value> {
     let image = renderer.render(&scene, frame as f32, Options::output(720, 480));
     let mut png = Vec::new();
     image.write_png(&mut png)?;
-    let mut report = json!({"frame":frame,"fps":scene.fps,"end":scene.end,"triangles":renderer.stats().1,
+    let mut report = json!({"frame":frame,"camera":scene.camera_at(frame as f32),"fps":scene.fps,"end":scene.end,"triangles":renderer.stats().1,
         "objects":scene.objects.iter().map(|obj|json!({"name":obj.name,"shape":obj.shape,"pose":obj.at(frame as f32),"visible":!obj.hidden})).collect::<Vec<_>>()});
     if name == "astro_build" {
         // Never take input or output paths from a tool argument.

@@ -7,6 +7,52 @@ use astro3d::{
 use glam::Vec3;
 
 #[test]
+fn camera_motion_survives_render_and_interchange() -> anyhow::Result<()> {
+    use astro3d::interchange;
+    let mut scene = Scene::demo();
+    for o in &mut scene.objects {
+        o.keys.clear();
+    }
+    let mut renderer = Renderer::default();
+    let render = |r: &mut Renderer, s: &Scene, f| r.render(s, f, Options::output(320, 180)).pixels;
+    let initial = render(&mut renderer, &scene, 0.);
+    scene.camera_keys.insert(0, scene.camera);
+    let mut end = scene.camera;
+    end.yaw += std::f32::consts::TAU;
+    end.distance = 6.;
+    end.roll = 0.4;
+    end.fov = 52.;
+    scene.camera_keys.insert(120, end);
+    assert_eq!(initial, render(&mut renderer, &scene, 0.));
+    assert!((scene.camera_at(60.).yaw - scene.camera.yaw - std::f32::consts::PI).abs() < 0.0001);
+    let middle = render(&mut renderer, &scene, 60.);
+    assert_ne!(initial, middle);
+    scene.camera_curve = Curve::Step;
+    assert_eq!(scene.camera_at(119.), scene.camera);
+    assert_eq!(scene.camera_at(120.), end);
+    scene.camera_curve = Curve::Smooth;
+    let folder = tempfile::tempdir()?;
+    for ext in ["astro", "glb", "gltf"] {
+        let path = folder.path().join(format!("orbit.{ext}"));
+        if ext == "astro" {
+            scene.save(&path)?;
+        } else {
+            interchange::write(&scene, &path)?;
+            let file = gltf::Gltf::open(&path)?;
+            assert_eq!(file.cameras().len(), 1);
+            assert_eq!(file.animations().next().unwrap().channels().count(), 2);
+        }
+        let restored = interchange::open(&path, 0)?;
+        assert_eq!(restored.camera_keys, scene.camera_keys);
+        assert_eq!(restored.objects.len(), scene.objects.len());
+        assert_eq!(restored.camera_at(60.), scene.camera_at(60.));
+    }
+    scene.end = 119;
+    assert!(scene.validate().is_err());
+    Ok(())
+}
+
+#[test]
 fn extruding_a_cube_face_keeps_the_cap_and_animation() {
     use astro3d::{
         extrude::{Extrusion, pick_face},
