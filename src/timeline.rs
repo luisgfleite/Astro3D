@@ -59,9 +59,10 @@ impl Studio {
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             ui.add_space(9.);
                             let f = self.current();
-                            let has_key = self
-                                .selected
-                                .is_some_and(|i| self.scene.objects[i].keys.contains_key(&f));
+                            let has_key = self.selected.is_some_and(|i| {
+                                self.scene.objects[i].keys.contains_key(&f)
+                                    || self.scene.objects[i].morph_keys.contains_key(&f)
+                            });
                             if tool(
                                 ui,
                                 if has_key { "key_on" } else { "key" },
@@ -97,7 +98,7 @@ impl Studio {
                                 .scene
                                 .objects
                                 .iter()
-                                .filter_map(|o| o.keys.keys().next_back())
+                                .filter_map(|o| o.last_key())
                                 .max()
                                 .copied()
                                 .unwrap_or(1)
@@ -237,16 +238,20 @@ impl Studio {
                                         Stroke::new(1_f32, gray(if active { 56 } else { 38 })),
                                     );
                                 }
-                                if let (Some(a), Some(b)) =
-                                    (o.keys.keys().next(), o.keys.keys().next_back())
-                                {
+                                let frames = o
+                                    .keys
+                                    .keys()
+                                    .chain(o.morph_keys.keys())
+                                    .copied()
+                                    .collect::<std::collections::BTreeSet<_>>();
+                                if let (Some(a), Some(b)) = (frames.first(), frames.last()) {
                                     p.hline(
                                         x(*a as f32)..=x(*b as f32),
                                         mid,
                                         Stroke::new(1_f32, gray(if active { 115 } else { 74 })),
                                     );
                                 }
-                                for &key in o.keys.keys() {
+                                for &key in &frames {
                                     icon(
                                         &p,
                                         pos2(x(key as f32), mid),
@@ -257,8 +262,8 @@ impl Studio {
                                 }
                                 if let Some(pos) = res.interact_pointer_pos() {
                                     let nearest = |px: f32| {
-                                        o.keys
-                                            .keys()
+                                        frames
+                                            .iter()
                                             .copied()
                                             .find(|&k| (x(k as f32) - px).abs() < 7.)
                                     };
@@ -282,7 +287,7 @@ impl Studio {
                                         seek = Some(dest);
                                         if let Some((i, old)) = self.drag_key
                                             && i == idx
-                                            && !o.keys.contains_key(&dest)
+                                            && !frames.contains(&dest)
                                         {
                                             moved = Some((i, old, dest));
                                         }
@@ -292,11 +297,14 @@ impl Studio {
                         });
                 });
                 if let Some((i, old, dest)) = moved {
-                    let keys = &mut self.scene.objects[i].keys;
-                    if let Some(pose) = keys.remove(&old) {
-                        keys.insert(dest, pose);
-                        self.drag_key = Some((i, dest));
+                    let obj = &mut self.scene.objects[i];
+                    if let Some(pose) = obj.keys.remove(&old) {
+                        obj.keys.insert(dest, pose);
                     }
+                    if let Some(weights) = obj.morph_keys.remove(&old) {
+                        obj.morph_keys.insert(dest, weights);
+                    }
+                    self.drag_key = Some((i, dest));
                 }
                 if !ui.input(|i| i.pointer.any_down()) {
                     self.drag_key = None;

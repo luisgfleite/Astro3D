@@ -142,6 +142,40 @@ fn obj_roundtrip_keeps_objects_and_skips_hidden() {
 }
 
 #[test]
+fn cel_bands_and_ink_affect_output_without_changing_picking() {
+    use astro3d::appearance::Material;
+    let mut scene = Scene::demo();
+    scene.objects.truncate(1);
+    scene.objects[0].materials.push(Material {
+        tint: [255, 120, 55],
+        ..Default::default()
+    });
+    let mut renderer = Renderer::default();
+    let opts = || Options::output(321, 199);
+    let studio = renderer.render(&scene, 0., opts());
+    scene.style.cel = true;
+    let cel = renderer.render(&scene, 0., opts());
+    assert_ne!(studio.pixels, cel.pixels);
+    assert!(cel.rgb && cel.pixels.len() == 321 * 199 * 3);
+    assert!(cel.pixels.last().copied().unwrap() > 0);
+    let mut mono = scene.clone();
+    mono.objects[0].materials.clear();
+    assert_eq!(renderer.render(&mono, 0., opts()).ids, cel.ids);
+    assert!(
+        cel.pixels
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .any(|[r, g, b]| r > g && g > b)
+    );
+    scene.style.outlines = true;
+    let ink = renderer.render(&scene, 0., opts());
+    assert_eq!(ink.ids, studio.ids);
+    assert_ne!(ink.pixels, cel.pixels);
+    assert!(ink.pixels.as_chunks::<3>().0.contains(&[9; 3]));
+}
+
+#[test]
 fn render_changes_and_picking_respects_depth() {
     let mut scene = Scene::demo();
     let mut renderer = Renderer::default();

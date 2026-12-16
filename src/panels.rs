@@ -140,10 +140,26 @@ impl Studio {
                             self.export(Format::Rbxm);
                         }
                     });
+                    ui.menu_button("Render", |ui| {
+                        let style = &mut self.scene.style;
+                        ui.checkbox(&mut style.cel, "Cel shading");
+                        ui.add_enabled(
+                            style.cel,
+                            Slider::new(&mut style.bands, 2..=6).text("Tons"),
+                        );
+                        ui.separator();
+                        ui.checkbox(&mut style.outlines, "Contornos");
+                        ui.add_enabled(
+                            style.outlines,
+                            Slider::new(&mut style.width, 1..=5)
+                                .text("Espessura")
+                                .suffix(" px"),
+                        );
+                    });
                     if ui.button("Atalhos").clicked() {
                         self.help = true;
                     }
-                    if r.width() > 1070. {
+                    if r.width() > 1240. {
                         let mut text = self.name.chars().take(34).collect::<String>();
                         if self.scene != self.saved {
                             text.push_str("  •");
@@ -304,7 +320,7 @@ impl Studio {
                                         font(13.),
                                         color,
                                     );
-                                    if !obj.keys.is_empty() {
+                                    if obj.last_key().is_some() {
                                         icon(
                                             p,
                                             r.right_center() - vec2(44., 0.),
@@ -361,6 +377,7 @@ impl Studio {
                 let o = &mut self.scene.objects[i];
                 let mut pose = o.at(self.frame);
                 let mut changed = false;
+                let mut appearance_result=Ok(false);
                 ScrollArea::vertical().id_salt("props").show(ui, |ui| {
                     ui.add_space(3.);
                     ui.horizontal(|ui| {
@@ -413,6 +430,7 @@ impl Studio {
                         ui.weak("As poses gravam chaves automaticamente. B mostra ou oculta o esqueleto.");
                     }
                     if o.shape!=Primitive::Group {
+                    appearance_result=appearance(ui,o,f,self.frame);
                     if o.skin.is_none(){
                     ui.label(RichText::new("Geometria").font(bold(13.)).color(gray(229)));
                     if !matches!(
@@ -485,13 +503,153 @@ impl Studio {
                             });
                     });
                 });
-                if changed {
-                    o.edit(f, pose, self.auto);
-                    self.seek(f);
+                if changed {o.edit(f, pose, self.auto);}
+                match appearance_result {
+                    Ok(edited) if edited || changed => self.seek(f),
+                    Err(e)=>self.notify(format!("{e:#}")),
+                    _=>{}
                 }
             });
     }
 }
+fn appearance(ui: &mut Ui, o: &mut Object, frame: u32, time: f32) -> anyhow::Result<bool> {
+    use astro3d::appearance::{Material, Texture};
+    let mut keyed = false;
+    if o.shape == Primitive::Mesh {
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("Morph targets").font(bold(13.)));
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if ui
+                    .button("Adicionar alvo…")
+                    .on_hover_text("Malha com a mesma topologia e ordem de vértices")
+                    .clicked()
+                    && let Some(path) = rfd::FileDialog::new()
+                        .add_filter("Malha de expressão", &["obj", "glb", "gltf", "astro"])
+                        .pick_file()
+                {
+                    let scene = astro3d::interchange::open(&path, 0)?;
+                    let mut matches = scene.objects.iter().filter(|t| {
+                        t.mesh
+                            .as_ref()
+                            .is_some_and(|m| m.faces == o.mesh.as_ref().unwrap().faces)
+                    });
+                    let target = matches
+                        .next()
+                        .ok_or_else(|| anyhow::anyhow!("Nenhuma malha compatível"))?;
+                    anyhow::ensure!(
+                        matches.next().is_none(),
+                        "Use um arquivo com uma única malha compatível"
+                    );
+                    let name = path
+                        .file_stem()
+                        .unwrap_or_default()
+                        .to_string_lossy()
+                        .into_owned();
+                    o.add_morph(name, &astro3d::mesh::Mesh::generate(target))?;
+                }
+                Ok::<(), anyhow::Error>(())
+            })
+            .inner
+        })
+        .inner?;
+        if !o.morphs.is_empty() {
+            let mut weights = o.weights_at(time);
+            let mut remove = None;
+            for (i, (m, w)) in o.morphs.iter().zip(&mut weights).enumerate() {
+                ui.push_id(i, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.add_sized([95., 22.], Label::new(&m.name).truncate())
+                            .on_hover_text(&m.name);
+                        ui.spacing_mut().slider_width = (ui.available_width() - 89.).max(48.);
+                        keyed |= ui
+                            .add(
+                                Slider::new(w, 0.0..=1.)
+                                    .clamping(SliderClamping::Never)
+                                    .fixed_decimals(2),
+                            )
+                            .changed();
+                        if ui.small_button("×").on_hover_text("Excluir alvo").clicked() {
+                            remove = Some(i);
+                        }
+                    });
+                });
+            }
+            ui.horizontal(|ui| {
+                if ui.button("Gravar pesos").clicked() {
+                    keyed = true;
+                }
+                if ui.button("Zerar").clicked() {
+                    weights.fill(0.);
+                    keyed = true;
+                }
+                if ui
+                    .add_enabled(
+                        o.morph_keys.contains_key(&frame),
+                        Button::new("Apagar chave"),
+                    )
+                    .clicked()
+                {
+                    o.morph_keys.remove(&frame);
+                }
+            });
+            if keyed {
+                o.key_weights(frame, weights);
+            }
+            if let Some(i) = remove {
+                o.morphs.remove(i);
+                for values in o.morph_keys.values_mut() {
+                    values.remove(i);
+                }
+                if o.morphs.is_empty() {
+                    o.morph_keys.clear();
+                }
+            }
+        }
+        line(ui);
+    }
+    let mut default = Material::default();
+    let slots = o.materials.len().max(1);
+    for i in 0..slots {
+        let mat = o.materials.get_mut(i).unwrap_or(&mut default);
+        ui.push_id(("material", i), |ui| {
+            ui.horizontal(|ui| {
+                ui.color_edit_button_srgb(&mut mat.tint)
+                    .on_hover_text("Cor base");
+                let name = if slots > 1 {
+                    format!("Textura {}…", i + 1)
+                } else {
+                    "Textura…".to_owned()
+                };
+                if ui.button(name).on_hover_text("Abrir PNG ou JPEG").clicked()
+                    && let Some(file) = rfd::FileDialog::new()
+                        .add_filter("Textura", &["png", "jpg", "jpeg"])
+                        .pick_file()
+                {
+                    mat.texture = Some(Arc::new(Texture::decode(std::fs::read(file)?)?));
+                }
+                if let Some(tex) = &mat.texture {
+                    let (w, h) = tex.size();
+                    ui.weak(format!("{w} × {h}"));
+                    if ui
+                        .small_button("×")
+                        .on_hover_text("Remover textura")
+                        .clicked()
+                    {
+                        mat.texture = None;
+                    }
+                }
+                Ok::<(), anyhow::Error>(())
+            })
+            .inner
+        })
+        .inner?;
+    }
+    if o.materials.is_empty() && default != Material::default() {
+        o.materials.push(default);
+    }
+    Ok(keyed)
+}
+
 fn vector(ui: &mut Ui, v: &mut Vec3, idx: usize) -> bool {
     let mut changed = false;
     ui.horizontal(|ui| {

@@ -1,8 +1,8 @@
 # Astro3D
 
-**[Baixar para Windows x64](https://github.com/luisgfleite/Astro3D/releases/download/v0.4.1/Astro3D-0.4.1-windows-x64.zip)** · [Versão v0.4.1](https://github.com/luisgfleite/Astro3D/releases/tag/v0.4.1) · [Read in English](README.md)
+**[Baixar para Windows x64](https://github.com/luisgfleite/Astro3D/releases/download/v0.5.0/Astro3D-0.5.0-windows-x64.zip)** · [Versão v0.5.0](https://github.com/luisgfleite/Astro3D/releases/tag/v0.5.0) · [Read in English](README.md)
 
-Astro3D é um editor 3D monocromático feito em Rust. Monte um modelo com primitivas, edite as formas no visor e anime objetos e personagens com esqueleto na linha do tempo. Você pode usar o aplicativo, automatizar o fluxo pelo terminal ou conectar um agente via MCP.
+Astro3D é um editor 3D feito em Rust com interface monocromática. Monte um modelo com primitivas, edite as formas no visor e anime objetos e personagens com esqueleto na linha do tempo. Você pode usar o aplicativo, automatizar o fluxo pelo terminal ou conectar um agente via MCP.
 
 ![Astro3D com a escultura cromada da cena Orbital, o painel de propriedades e a linha do tempo](docs/editor.png)
 
@@ -12,6 +12,17 @@ Astro3D é um editor 3D monocromático feito em Rust. Monte um modelo com primit
 2. Abra **astro3d.exe**. A cena **Orbital** já vem carregada. Pressione **Espaço** para assistir à animação de cinco segundos.
 3. Arraste com o botão direito para orbitar, use **Shift + botão direito** para deslocar a vista e gire a roda do mouse para aproximar ou afastar. Clique no visor ou no painel **Cena** para selecionar um objeto.
 4. Use **Arquivo → Abrir…** para explorar [turn.astro](examples/turn.astro), um exemplo simples de giro, ou [orbital.astro](examples/orbital.astro), o projeto completo da demonstração.
+
+## Anime uma piscada
+
+Abra [mika.astro](examples/mika.astro) e pressione **Espaço**. A gata pisca no quadro 15 e inclina a cabeça. Selecione **Olhos** em **Cena** para editar a expressão.
+
+1. Em **Render**, ative **Cel shading** e **Contornos** de forma independente. Escolha de 2 a 6 tons e linhas de 1 a 5 px.
+2. Selecione uma malha ou primitiva. Em **Propriedades**, clique na amostra de cor ou em **Textura…** para abrir um PNG ou JPEG. O editor usa as coordenadas UV importadas ou gera uma projeção quando necessário. Ao salvar o projeto, a imagem fica incorporada.
+3. Em **Morph targets**, arraste **Piscar** para gravar a expressão no quadro atual. **Gravar pesos** cria uma chave com os valores atuais. **Zerar** grava os pesos em zero. Arraste os losangos para ajustar o tempo da piscada. **Apagar chave** remove apenas a chave de expressão.
+4. Para criar um alvo, selecione uma malha importada e clique em **Adicionar alvo…**. Escolha um OBJ, GLB, glTF ou projeto Astro com uma única malha compatível, com os mesmos índices de triângulos e ordem de vértices. Também é possível abrir um GLB ou glTF com alvos e pesos já animados.
+
+PNG, GIF e MP4 usam o estilo de renderização da cena. GLB e glTF levam cor base, texturas, UVs, alvos e sua animação. O Astro3D guarda o estilo nos dados extras do glTF. Outros visualizadores aplicam seus próprios shaders.
 
 ## Anime um rig
 
@@ -98,7 +109,7 @@ Selecione um objeto ou osso e pressione **Q** para ver os três controles juntos
 | **OBJ** | Importar uma malha ou exportar a pose atual |
 | **FORMA** | Importar geometria de um script pela CLI opcional do Sculta |
 
-MP4, GIF e PNG usam a câmera do editor e a iluminação de estúdio. Um visualizador de GLB usa a própria câmera e iluminação.
+MP4, GIF e PNG usam a câmera do editor.
 
 ### Exporte um MP4
 
@@ -147,9 +158,9 @@ cargo build --release --locked
 
 Use `cargo test --release --locked` para rodar os testes. O aplicativo foi validado no Windows x64. O rasterizador 3D roda na CPU e a janela usa OpenGL.
 
-## Limites da versão 0.4
+## Limites da versão 0.5
 
-O editor trabalha com rigs prontos. Aceita até quatro influências por vértice, escalas positivas e um clipe ativo por vez, amostrado nos quadros da cena. Mantenha os buffers locais do glTF na pasta do modelo. A importação usa materiais monocromáticos. Texturas, morph targets, restrições, controles de cinemática inversa, pintura de pesos e adaptação automática entre esqueletos diferentes ficam fora desta versão.
+O editor trabalha com rigs prontos. Aceita até quatro influências por vértice, escalas positivas e um clipe ativo por vez, amostrado nos quadros da cena. Mantenha os buffers locais do glTF na pasta do modelo. O renderizador usa cor base RGB opaca com repetição de UVs. Restrições, controles de cinemática inversa, pintura de pesos e adaptação automática entre esqueletos diferentes ficam fora desta versão.
 
 A exportação para Roblox gera poses de um rig por arquivo e não aceita escala animada. Use GLB ou FBX para transferir a geometria. Guarde o original para conservar curvas editáveis, marcadores e outros dados específicos da ferramenta de origem.
 

@@ -276,7 +276,19 @@ pub fn load_obj(path: &Path) -> Result<Vec<Object>> {
                 .collect(),
             faces: src.indices.as_chunks::<3>().0.to_vec(),
         };
+        let mut uv: Vec<_> = src
+            .texcoords
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|p| glam::Vec2::new(p[0], 1. - p[1]))
+            .collect();
+        ensure!(
+            uv.is_empty() || uv.len() == m.vertices.len(),
+            "UVs incompletos"
+        );
         if m.normals.is_empty() {
+            let mut flat_uv = Vec::new();
             // OBJ without normals defaults to flat faces. Preserve the hard edges of CAD imports.
             let mut flat = Mesh::default();
             for face in &m.faces {
@@ -285,10 +297,14 @@ pub fn load_obj(path: &Path) -> Result<Vec<Object>> {
                     continue;
                 };
                 let i = flat.vertices.len() as u32;
+                if !uv.is_empty() {
+                    flat_uv.extend(face.map(|i| uv[i as usize]));
+                }
                 flat.vertices.extend([a, b, c]);
                 flat.normals.extend([n; 3]);
                 flat.faces.push([i, i + 1, i + 2]);
             }
+            uv = flat_uv;
             m = flat;
         }
         m.validate()?;
@@ -298,6 +314,9 @@ pub fn load_obj(path: &Path) -> Result<Vec<Object>> {
             *p -= center;
         }
         let mut o = Object::new(Shape::Mesh);
+        if !uv.is_empty() {
+            o.uv = Some(Arc::new(uv));
+        }
         o.mesh = Some(Arc::new(m));
         o.pose.position = center;
         if !model.name.trim().is_empty() {

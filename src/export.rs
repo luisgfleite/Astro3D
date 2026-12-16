@@ -30,7 +30,7 @@ pub fn obj(scene: &Scene, frame: f32, path: &Path) -> Result<()> {
         .enumerate()
         .filter(|(_, o)| !o.hidden && o.shape != crate::mesh::Shape::Group)
     {
-        let (mesh, m) = scene.geometry(i, &worlds);
+        let (mesh, m) = scene.geometry_at(i, &worlds, frame);
         let n = m.inverse().transpose();
         writeln!(file, "o {}", o.name.replace(char::is_whitespace, "_"))?;
         for v in &mesh.vertices {
@@ -85,6 +85,10 @@ pub fn glb(scene: &Scene, path: &Path) -> Result<()> {
     let (mut nodes, mut meshes, mut mats) = (vec![], vec![], vec![]);
     let (mut channels, mut samplers) = (vec![], vec![]);
     let mut skins = vec![];
+    let mut textures = Vec::new();
+    let default_mat = crate::appearance::Material::default();
+    let mut image_sources = Vec::new();
+    let mut texture_ids = std::collections::HashMap::new();
     let mut roots = vec![];
     let mut children = vec![vec![]; scene.objects.len()];
     let mut keep = vec![false; scene.objects.len()];
@@ -154,15 +158,43 @@ pub fn glb(scene: &Scene, path: &Path) -> Result<()> {
                     .map(f32::to_le_bytes),
                 Some(34962),
             );
-            let indices = bin.append(
-                "SCALAR",
-                m.faces.len() * 3,
-                m.faces.iter().flatten().copied().map(u32::to_le_bytes),
-                Some(34963),
-            );
-            let c = o.tone.powf(2.2);
-            mats.push(json!({"name":o.name,"doubleSided":true,"pbrMetallicRoughness":{"baseColorFactor":[c,c,c,1.],"metallicFactor":o.metal,"roughnessFactor":0.62-o.metal*0.4}}));
             let mut attributes = json!({"POSITION":pos,"NORMAL":normal});
+            if let Some(uv) = o.texture_uvs(&m) {
+                attributes["TEXCOORD_0"] = json!(bin.append(
+                    "VEC2",
+                    uv.len(),
+                    uv.iter().flat_map(|v| v.to_array()).map(f32::to_le_bytes),
+                    Some(34962)
+                ));
+            }
+            let mut targets = Vec::new();
+            for morph in &o.morphs {
+                let mut add_delta = |delta: &[glam::Vec3]| {
+                    bin.append(
+                        "VEC3",
+                        delta.len(),
+                        delta
+                            .iter()
+                            .flat_map(|v| v.to_array())
+                            .map(f32::to_le_bytes),
+                        Some(34962),
+                    )
+                };
+                let position = add_delta(&morph.positions);
+                let mut target = json!({"POSITION":position});
+                if let Some(normals) = &morph.normals {
+                    target["NORMAL"] = json!(add_delta(normals));
+                }
+                let (lo, hi) = morph
+                    .positions
+                    .iter()
+                    .fold((glam::Vec3::MAX, glam::Vec3::MIN), |(lo, hi), &v| {
+                        (lo.min(v), hi.max(v))
+                    });
+                bin.accessors[position]["min"] = json!(lo);
+                bin.accessors[position]["max"] = json!(hi);
+                targets.push(target);
+            }
             if let Some(s) = &o.skin {
                 let j = bin.append(
                     "VEC4",
@@ -194,10 +226,51 @@ pub fn glb(scene: &Scene, path: &Path) -> Result<()> {
                 skins.push(json!({"joints":s.joints.iter().map(|&k|ids[k]).collect::<Vec<_>>(),"inverseBindMatrices":bind}));
             }
             node["mesh"] = json!(meshes.len());
-            meshes.push(json!({"name":o.name,"primitives":[{"attributes":attributes,"indices":indices,"material":meshes.len()}]}));
+            let mut primitives = Vec::new();
+            for slot in 0..o.materials.len().max(1) {
+                let mat = o.materials.get(slot).unwrap_or(&default_mat);
+                let end = o
+                    .materials
+                    .get(slot + 1)
+                    .map_or(m.faces.len(), |mat| mat.first_face);
+                let faces = &m.faces[mat.first_face..end];
+                let indices = bin.append(
+                    "SCALAR",
+                    faces.len() * 3,
+                    faces.iter().flatten().copied().map(u32::to_le_bytes),
+                    Some(34963),
+                );
+                let [r, g, b] = mat.tint.map(|v| (v as f32 / 255. * o.tone).powf(2.2));
+                let mut pbr = json!({"baseColorFactor":[r,g,b,1.],"metallicFactor":o.metal,"roughnessFactor":0.62-o.metal*0.4});
+                if let Some(tex) = &mat.texture {
+                    let id = texture_ids
+                        .entry(std::sync::Arc::as_ptr(tex))
+                        .or_insert_with(|| {
+                            let index = textures.len();
+                            textures.push(json!({"source":index}));
+                            image_sources.push(&tex.bytes);
+                            index
+                        });
+                    pbr["baseColorTexture"] = json!({"index":id});
+                }
+                let mut primitive =
+                    json!({"attributes":attributes,"indices":indices,"material":mats.len()});
+                if !targets.is_empty() {
+                    primitive["targets"] = json!(targets);
+                }
+                primitives.push(primitive);
+                mats.push(json!({"name":o.name,"doubleSided":true,"pbrMetallicRoughness":pbr,"extras":{"astroTone":o.tone,"astroTint":mat.tint}}));
+            }
+            let mut mesh = json!({"name":o.name,"primitives":primitives});
+            if !targets.is_empty() {
+                mesh["weights"] = json!(o.morphs.iter().map(|m| m.weight).collect::<Vec<_>>());
+                mesh["extras"] =
+                    json!({"targetNames":o.morphs.iter().map(|m|&m.name).collect::<Vec<_>>()});
+            }
+            meshes.push(mesh);
         }
         nodes.push(node);
-        if o.keys.is_empty() {
+        if o.keys.is_empty() && (o.morph_keys.is_empty() || o.hidden) {
             continue;
         }
         // Bake every frame so that full Euler turns and easing survive quaternion interpolation.
@@ -210,6 +283,26 @@ pub fn glb(scene: &Scene, path: &Path) -> Result<()> {
         );
         bin.accessors[input]["min"] = json!([0.0]);
         bin.accessors[input]["max"] = json!([scene.end as f32 / scene.fps as f32]);
+        if !o.hidden && !o.morph_keys.is_empty() {
+            let output = bin.append(
+                "SCALAR",
+                count * o.morphs.len(),
+                (0..=scene.end)
+                    .flat_map(|f| o.weights_at(f as f32))
+                    .map(f32::to_le_bytes),
+                None,
+            );
+            channels.push(json!({"sampler":samplers.len(),"target":{"node":idx,"path":"weights"}}));
+            let curve = if o.curve == Curve::Step {
+                "STEP"
+            } else {
+                "LINEAR"
+            };
+            samplers.push(json!({"input":input,"output":output,"interpolation":curve}));
+        }
+        if o.keys.is_empty() {
+            continue;
+        }
         let poses: Vec<_> = (0..=scene.end).map(|f| o.at(f as f32)).collect();
         let mut last = poses[0].quat();
         let rotation = bin.append(
@@ -262,6 +355,25 @@ pub fn glb(scene: &Scene, path: &Path) -> Result<()> {
     }
     ensure!(!nodes.is_empty(), "Nenhum objeto visível");
     let mut root = json!({"asset":{"version":"2.0","generator":"Astro3D"},"scene":0,"scenes":[{"nodes":roots}],"nodes":nodes,"extras":{"astroFps":scene.fps,"astroEnd":scene.end}});
+    root["extras"]["astroStyle"] = json!(scene.style);
+    if !textures.is_empty() {
+        // Write image views last so accessor indices stay aligned with their views.
+        let mut images = Vec::new();
+        for data in image_sources {
+            let mime = if data.starts_with(&[137, 80, 78, 71]) {
+                "image/png"
+            } else {
+                "image/jpeg"
+            };
+            images.push(json!({"bufferView":bin.views.len(),"mimeType":mime}));
+            bin.views
+                .push(json!({"buffer":0,"byteOffset":bin.bytes.len(),"byteLength":data.len()}));
+            bin.bytes.extend_from_slice(data);
+            bin.bytes.resize(bin.bytes.len().next_multiple_of(4), 0);
+        }
+        root["textures"] = json!(textures);
+        root["images"] = json!(images);
+    }
     if !meshes.is_empty() {
         root["meshes"] = json!(meshes);
         root["materials"] = json!(mats);
@@ -338,13 +450,18 @@ pub fn animated_gif(
             "Exportação cancelada"
         );
         let image = renderer.render(scene, frame as f32, Options::output(800, 500));
-        encoder.write_frame(&gif::Frame {
-            width: 800,
-            height: 500,
-            delay: (tick(frame + 1) - tick(frame)) as u16,
-            buffer: std::borrow::Cow::Owned(image.pixels),
-            ..Default::default()
-        })?;
+        let mut gif_frame = if image.rgb {
+            gif::Frame::from_rgb_speed(800, 500, &image.pixels, 10)
+        } else {
+            gif::Frame {
+                width: 800,
+                height: 500,
+                buffer: std::borrow::Cow::Owned(image.pixels),
+                ..Default::default()
+            }
+        };
+        gif_frame.delay = (tick(frame + 1) - tick(frame)) as u16;
+        encoder.write_frame(&gif_frame)?;
     }
     encoder.into_inner()?;
     writer.flush()?;

@@ -91,6 +91,14 @@ pub struct Object {
     pub keys: BTreeMap<u32, Pose>,
     pub curve: Curve,
     pub hidden: bool,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub materials: Vec<crate::appearance::Material>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub uv: Option<Arc<Vec<glam::Vec2>>>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub morphs: Vec<crate::appearance::Morph>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub morph_keys: BTreeMap<u32, Vec<f32>>,
     pub tone: f32,
     pub metal: f32,
     pub thickness: f32,
@@ -112,6 +120,10 @@ impl Default for Object {
             keys: BTreeMap::new(),
             curve: Curve::Linear,
             hidden: false,
+            materials: vec![],
+            uv: None,
+            morphs: vec![],
+            morph_keys: BTreeMap::new(),
             tone: 0.78,
             metal: 0.35,
             thickness: 0.32,
@@ -165,6 +177,7 @@ impl Object {
         }
     }
     pub fn remove_key(&mut self, frame: u32) {
+        self.morph_keys.remove(&frame);
         if let Some(p) = self.keys.remove(&frame)
             && self.keys.is_empty()
             && !self.joint
@@ -197,6 +210,7 @@ impl Object {
             "Malha incompatível em {}",
             self.name
         );
+        self.validate_appearance(end)?;
         if let Some(m) = &self.mesh {
             m.validate()?;
         }
@@ -234,6 +248,7 @@ impl Camera {
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Scene {
+    pub style: crate::appearance::Style,
     pub version: u32,
     pub camera: Camera,
     pub fps: u32,
@@ -243,6 +258,7 @@ pub struct Scene {
 impl Default for Scene {
     fn default() -> Self {
         Self {
+            style: Default::default(),
             version: 1,
             camera: Camera::default(),
             fps: 24,
@@ -322,6 +338,10 @@ impl Scene {
             "Câmera inválida"
         );
         ensure!(self.objects.len() <= 1024, "Limite de 1024 objetos");
+        ensure!(
+            (2..=6).contains(&self.style.bands) && (1..=5).contains(&self.style.width),
+            "Estilo inválido"
+        );
         self.validate_rig()?;
         for o in &self.objects {
             o.validate(self.end)?;

@@ -1,8 +1,8 @@
 # Astro3D
 
-**[Download for Windows x64](https://github.com/luisgfleite/Astro3D/releases/download/v0.4.1/Astro3D-0.4.1-windows-x64.zip)** · [Release v0.4.1](https://github.com/luisgfleite/Astro3D/releases/tag/v0.4.1) · [Leia em português](README.pt-BR.md)
+**[Download for Windows x64](https://github.com/luisgfleite/Astro3D/releases/download/v0.5.0/Astro3D-0.5.0-windows-x64.zip)** · [Release v0.5.0](https://github.com/luisgfleite/Astro3D/releases/tag/v0.5.0) · [Leia em português](README.pt-BR.md)
 
-Astro3D is a monochrome 3D editor written in Rust. Build a model from primitives, edit it in the viewport, then animate objects or pose a skinned character on the timeline. Use the desktop editor, run the same workflow from the command line, or connect an agent through MCP.
+Astro3D is a 3D editor written in Rust with a monochrome interface. Build a model from primitives, edit it in the viewport, then animate objects or pose a skinned character on the timeline. Use the desktop editor, run the same workflow from the command line, or connect an agent through MCP.
 
 ![Astro3D displaying the chrome Orbital sculpture, object properties and keyframe timeline](docs/editor.png)
 
@@ -13,7 +13,18 @@ Astro3D is a monochrome 3D editor written in Rust. Build a model from primitives
 3. Right-drag to orbit, **Shift + right-drag** to pan, and scroll to zoom. Click an object in the viewport or the **Cena** panel to select it.
 4. Use **Arquivo → Abrir…** (File → Open) to open [turn.astro](examples/turn.astro), a simple one-turn animation. Open [orbital.astro](examples/orbital.astro) to inspect the full demo project.
 
-The desktop interface in v0.4 is in Brazilian Portuguese. This guide includes the menu labels you’ll see on screen.
+The desktop interface in v0.5 is in Brazilian Portuguese. This guide includes the menu labels you’ll see on screen.
+
+## Animate a blink
+
+Open [mika.astro](examples/mika.astro) and press **Space**. The cat blinks at frame 15 and tilts its head. Select **Olhos** in **Cena** to edit the expression.
+
+1. In **Render**, toggle **Cel shading** and **Contornos** independently. Choose 2–6 shading bands and a 1–5 px outline.
+2. Select a mesh or primitive. In **Propriedades**, click the color swatch or **Textura…** to load a PNG or JPEG. The editor uses imported UV coordinates or generates a projection when needed. Saving the project embeds the image.
+3. Under **Morph targets**, drag **Piscar** to key the expression at the current frame. **Gravar pesos** holds the current values with a key. **Zerar** keys zero weights. Drag the diamonds to retime the blink. **Apagar chave** removes the expression key only.
+4. To add your own target, select an imported mesh and click **Adicionar alvo…**. Choose an OBJ, GLB, glTF or Astro project containing one compatible mesh with the same triangle indices and vertex order. You can also open a GLB or glTF with existing targets and animated weights.
+
+PNG, GIF and MP4 use the scene's render style. GLB and glTF carry base color, textures, UVs, targets and their animation. Astro3D stores the render style in glTF extras. Other viewers use their own shaders.
 
 ## Animate a rig
 
@@ -100,7 +111,7 @@ Select an object or bone and press **Q** for all three controls. Drag the **arro
 | **OBJ** | Import mesh geometry or export the current pose |
 | **FORMA** | Import geometry from a script through the optional Sculta CLI |
 
-MP4, GIF and PNG use the editor camera and studio lighting. A GLB viewer supplies its own camera and lighting.
+MP4, GIF and PNG use the editor camera.
 
 ### Export an MP4
 
@@ -149,9 +160,9 @@ cargo build --release --locked
 
 Run `cargo test --release --locked` for the test suite. The desktop build was tested on Windows x64. The 3D rasterizer runs on the CPU and the desktop window uses OpenGL.
 
-## Limits in 0.4
+## Limits in 0.5
 
-The editor works with existing rigs. It supports up to four weights per vertex, positive scales and one active clip sampled on the frame grid. Use local glTF buffers in the model folder. Imported materials use monochrome shading. Texture maps, morph targets, constraints, IK controls, weight painting and automatic retargeting are outside this release.
+The editor works with existing rigs. It supports up to four weights per vertex, positive scales and one active clip sampled on the frame grid. Use local glTF buffers in the model folder. The renderer uses opaque RGB base color with repeating UVs. Constraints, IK controls, weight painting and automatic retargeting are outside this release.
 
 Roblox export samples one rig per file. Animated scaling is unsupported. Use GLB or FBX to transfer geometry. Keep the original project for editable curves, markers and other source-specific data.
 

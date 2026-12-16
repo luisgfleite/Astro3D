@@ -194,6 +194,9 @@ impl Studio {
         if let Some(i) = self.selected {
             let o = &mut self.scene.objects[i];
             o.keys.insert(f, o.at(f as f32));
+            if !o.morphs.is_empty() {
+                o.morph_keys.insert(f, o.weights_at(f as f32));
+            }
         }
     }
     fn unkey(&mut self) {

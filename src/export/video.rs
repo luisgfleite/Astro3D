@@ -61,22 +61,53 @@ pub fn mp4(
         height: height as u16,
         ..Default::default()
     };
-    // The renderer is monochrome. Both chroma planes can share a neutral buffer.
-    let chroma = vec![128; width * height / 4];
+    let mut cb = vec![128; width * height / 4];
+    let mut cr = cb.clone();
     let luma = std::array::from_fn::<_, 256, _>(|v| (16 + (v * 219 + 127) / 255) as u8);
     for frame in 0..scene.end {
         ensure!(
             progress(frame as f32 / scene.end as f32),
             "Exportação cancelada"
         );
-        let mut pixels = renderer
-            .render(scene, frame as f32, Options::output(width, height))
-            .pixels;
-        for value in &mut pixels {
-            *value = luma[*value as usize];
+        let output = renderer.render(scene, frame as f32, Options::output(width, height));
+        let mut pixels = output.pixels;
+        if output.rgb {
+            // Limited-range BT.709. Average each 2x2 block for YUV 4:2:0.
+            for y in (0..height).step_by(2) {
+                for x in (0..width).step_by(2) {
+                    let i = y * width + x;
+                    let mut sum = glam::Vec3::ZERO;
+                    for k in [i, i + 1, i + width, i + width + 1] {
+                        sum += glam::Vec3::new(
+                            pixels[k * 3] as f32,
+                            pixels[k * 3 + 1] as f32,
+                            pixels[k * 3 + 2] as f32,
+                        );
+                    }
+                    let avg = sum * 0.25;
+                    let j = (y / 2) * (width / 2) + x / 2;
+                    cb[j] = (128. + avg.dot(glam::Vec3::new(-0.10064, -0.33857, 0.43921))).round()
+                        as u8;
+                    cr[j] = (128. + avg.dot(glam::Vec3::new(0.43921, -0.39894, -0.04027))).round()
+                        as u8;
+                }
+            }
+            for i in 0..width * height {
+                let rgb = &pixels[3 * i..3 * i + 3];
+                pixels[i] = (16.
+                    + 0.18259 * rgb[0] as f32
+                    + 0.61423 * rgb[1] as f32
+                    + 0.06201 * rgb[2] as f32)
+                    .round() as u8;
+            }
+            pixels.truncate(width * height);
+        } else {
+            for value in &mut pixels {
+                *value = luma[*value as usize];
+            }
         }
         let image = YUVSlices::new(
-            (&pixels, &chroma, &chroma),
+            (&pixels, &cb, &cr),
             (width, height),
             (width, width / 2, width / 2),
         );

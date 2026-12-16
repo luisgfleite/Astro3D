@@ -101,6 +101,7 @@ pub struct Buffer {
     pub w: usize,
     pub h: usize,
     pub pixels: Vec<u8>,
+    pub rgb: bool,
     pub ids: Vec<u16>,
 }
 impl Buffer {
@@ -110,7 +111,11 @@ impl Buffer {
     }
     pub fn write_png(&self, file: impl std::io::Write) -> anyhow::Result<()> {
         let mut enc = png::Encoder::new(file, self.w as u32, self.h as u32);
-        enc.set_color(png::ColorType::Grayscale);
+        enc.set_color(if self.rgb {
+            png::ColorType::Rgb
+        } else {
+            png::ColorType::Grayscale
+        });
         let mut writer = enc.write_header()?;
         writer.write_image_data(&self.pixels)?;
         writer.finish()?;
@@ -140,6 +145,7 @@ struct Sample {
     normal: Vec3,
     id: u16,
     wire_edge: bool,
+    albedo: [u8; 3],
 }
 
 const BACKGROUND: Sample = Sample {
@@ -147,6 +153,7 @@ const BACKGROUND: Sample = Sample {
     normal: Vec3::ZERO,
     id: 0,
     wire_edge: false,
+    albedo: [255; 3],
 };
 
 // Keep empty spans implicit. With 2x supersampling a full HD frame has
@@ -258,12 +265,15 @@ impl Renderer {
             if obj.hidden || m.faces.is_empty() {
                 continue;
             }
+            let uv = obj.texture_uvs(m);
+            let morphed = obj.morphed(m, frame);
+            let m = morphed.as_ref().unwrap_or(m);
             let deformed;
             let (m, transform) = if let Some(skin) = &obj.skin {
                 deformed = skin.deform(m, &worlds);
                 (&deformed, glam::Mat4::IDENTITY)
             } else {
-                (&*m, worlds[index])
+                (m, worlds[index])
             };
             let normal = Mat3::from_cols(view.right, view.up, view.back).transpose()
                 * Mat3::from_mat4(transform).inverse().transpose();
@@ -290,7 +300,21 @@ impl Renderer {
                 ));
             }
             let id = (index + 1) as u16;
-            for face in &m.faces {
+            let mut material_idx = 0;
+            for (face_index, face) in m.faces.iter().enumerate() {
+                if obj
+                    .materials
+                    .get(material_idx + 1)
+                    .is_some_and(|m| m.first_face == face_index)
+                {
+                    material_idx += 1;
+                }
+                let material = obj.materials.get(material_idx);
+                let tint = material.map_or([255; 3], |m| m.tint);
+                let map = material
+                    .and_then(|m| m.texture.as_ref())
+                    .zip(uv.as_ref())
+                    .map(|(tex, uv)| (tex, face.map(|i| uv[i as usize])));
                 let [(a, na), (b, nb), (c, nc)] = face.map(|i| pts[i as usize]);
                 if a.z.min(b.z).min(c.z) <= 0.01 {
                     continue;
@@ -345,6 +369,13 @@ impl Renderer {
                         *pixel = Sample {
                             z,
                             normal: n,
+                            albedo: if let Some((tex, [a, b, c])) = map {
+                                let color = tex.sample(a * k.x + b * k.y + c * k.z)
+                                    * Vec3::from_array(tint.map(f32::from));
+                                color.round().to_array().map(|v| v as u8)
+                            } else {
+                                tint
+                            },
                             id,
                             wire_edge: mode == Mode::Wire
                                 && (Vec3::new(u, v, s) * distances).min_element()
@@ -354,7 +385,14 @@ impl Renderer {
                 }
             }
         }
-        let mut pixels = vec![0; width * height];
+        let rgb = scene.objects.iter().any(|o| {
+            !o.hidden
+                && o.materials
+                    .iter()
+                    .any(|m| m.texture.is_some() || m.tint != [255; 3])
+        });
+        let channels = if rgb { 3 } else { 1 };
+        let mut pixels = vec![0; width * height * channels];
         let mut ids = vec![0; width * height];
         let outline = selected.map(|i| (i + 1) as u16);
         let neighbor = |x: isize, y: isize| {
@@ -375,18 +413,44 @@ impl Renderer {
                         p.id == id && p.z <= s.z + 0.03
                     })
             {
-                return 226.;
+                return Vec3::splat(226.);
             }
             if s.id == 0 {
-                return view.background(x as f32, y as f32, grid, &shadows);
+                return Vec3::splat(view.background(x as f32, y as f32, grid, &shadows));
             }
             if mode == Mode::Wire {
-                return if s.wire_edge { 192. } else { 44. };
+                return Vec3::splat(if s.wire_edge { 192. } else { 44. });
             }
             let obj = &scene.objects[s.id as usize - 1];
             let mut n = s.normal.normalize_or_zero();
             if n.z < 0. {
                 n = -n;
+            }
+            if scene.style.outlines {
+                let radius = scene.style.width as isize * step;
+                for distance in 1..=radius {
+                    for (dx, dy) in [(distance, 0), (-distance, 0), (0, distance), (0, -distance)] {
+                        let other = neighbor(i + dx, j + dy);
+                        if other.id == 0
+                            || (other.id != s.id && other.z >= s.z)
+                            || (other.z - s.z) * view.scale(s.z) > 5. * distance as f32
+                            || (other.id == s.id
+                                && n.dot(other.normal.normalize_or_zero()).abs() < 0.55)
+                        {
+                            return Vec3::splat(9.);
+                        }
+                    }
+                }
+            }
+            let tint = Vec3::from_array(s.albedo.map(f32::from)) / 255.;
+            if scene.style.cel {
+                let light = n.dot(Vec3::new(-0.53, 0.76, 0.38)).clamp(-1., 1.);
+                let bands = scene.style.bands as f32;
+                let level = ((light * 0.68 + 0.49) * bands)
+                    .floor()
+                    .clamp(0., bands - 1.)
+                    / (bands - 1.);
+                return tint * (255. * obj.tone * (0.40 + level * 0.60));
             }
             let mut lum = shade(n, obj.tone, obj.metal);
             let mut occ = 0.;
@@ -408,14 +472,14 @@ impl Renderer {
                 }
             }
             lum *= 1. - 0.065 * occ;
-            lum.clamp(4., 255.)
+            tint * lum.clamp(4., 255.)
         };
         pixels
-            .par_chunks_mut(width)
+            .par_chunks_mut(width * channels)
             .zip(ids.par_chunks_mut(width))
             .enumerate()
             .for_each(|(y, (row, ids))| {
-                for (x, v) in row.iter_mut().enumerate() {
+                for (x, v) in row.chunks_exact_mut(channels).enumerate() {
                     let (x0, y0) = (x * factor, y * factor);
                     ids[x] = samples.get(y0 * w + x0).id;
                     let mut val = color(x0, y0);
@@ -423,13 +487,19 @@ impl Renderer {
                         val = (val + color(x0 + 1, y0) + color(x0, y0 + 1) + color(x0 + 1, y0 + 1))
                             * 0.25;
                     }
-                    *v = val.round() as u8;
+                    let [r, g, b] = val.round().to_array().map(|x| x as u8);
+                    if rgb {
+                        v.copy_from_slice(&[r, g, b])
+                    } else {
+                        v[0] = r
+                    }
                 }
             });
         Buffer {
             w: width,
             h: height,
             pixels,
+            rgb,
             ids,
         }
     }

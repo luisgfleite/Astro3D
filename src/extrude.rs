@@ -122,11 +122,15 @@ impl Extrusion {
     }
     pub fn apply(&self, object: &mut Object, amount: f32) {
         let mut m = self.source.clone();
+        let mut uv = object.texture_uvs(&m).map(|uv| (*uv).clone());
         let offset = amount * self.normal;
         let mut shifted = HashMap::new();
         for &i in &self.region {
             for j in &mut m.faces[i] {
                 *j = *shifted.entry(*j).or_insert_with(|| {
+                    if let Some(uv) = &mut uv {
+                        uv.push(uv[*j as usize]);
+                    }
                     m.vertices.push(self.source.vertices[*j as usize] + offset);
                     m.normals.push(self.normal);
                     m.vertices.len() as u32 - 1
@@ -138,6 +142,9 @@ impl Extrusion {
             let q = m.vertices[b as usize];
             let n = (q - p).cross(offset).normalize_or_zero();
             let i = m.vertices.len() as u32;
+            if let Some(uv) = &mut uv {
+                uv.extend([Vec2::ZERO, Vec2::X, Vec2::ONE, Vec2::Y]);
+            }
             m.vertices.extend([p, q, q + offset, p + offset]);
             m.normals.extend([n; 4]);
             m.faces.extend([[i, i + 1, i + 2], [i, i + 2, i + 3]]);
@@ -145,17 +152,22 @@ impl Extrusion {
         // Remove unused corners so bounds, framing and GLB accessors stay accurate.
         let mut remap = vec![u32::MAX; m.vertices.len()];
         let mut out = Mesh::default();
+        let mut out_uv = Vec::new();
         for tri in m.faces {
             out.faces.push(tri.map(|j| {
                 let old = j as usize;
                 if remap[old] == u32::MAX {
                     remap[old] = out.vertices.len() as u32;
+                    if let Some(uv) = &uv {
+                        out_uv.push(uv[old]);
+                    }
                     out.vertices.push(m.vertices[old]);
                     out.normals.push(m.normals[old]);
                 }
                 remap[old]
             }));
         }
+        object.uv = uv.map(|_| Arc::new(out_uv));
         object.mesh = Some(Arc::new(out));
         object.shape = Shape::Mesh;
         object.twist = 0.;

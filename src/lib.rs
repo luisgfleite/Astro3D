@@ -1,3 +1,4 @@
+pub mod appearance;
 pub mod export;
 pub mod extrude;
 mod fbx;
@@ -69,7 +70,7 @@ pub fn frame_all(scene: &mut Scene, at: f32, selection: Option<usize>) {
             }
             continue;
         }
-        let (mut m, transform) = scene.geometry(i, &worlds);
+        let (mut m, transform) = scene.geometry_at(i, &worlds, at);
         if o.joint && m.vertices.is_empty() {
             m.vertices.push(Vec3::ZERO);
         }

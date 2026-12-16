@@ -104,7 +104,7 @@ impl Studio {
                             let obj=&self.scene.objects[i];
                             let mesh=Mesh::generate(obj);
                             let point=glam::Vec2::new(rel.x,rel.y);
-                            if obj.skin.is_none() && let Some(face)=pick_face(&mesh,&view,worlds[i],point)
+                            if obj.skin.is_none() && obj.morphs.is_empty() && let Some(face)=pick_face(&mesh,&view,worlds[i],point)
                                 && let Some(extrusion)=Extrusion::begin(mesh,face){
                                 self.extrusion=Some((i,extrusion,obj.clone(),pos));
                             }
@@ -119,7 +119,7 @@ impl Studio {
                         && let Some(pos)=response.interact_pointer_pos()
                         && let Some(obj)=self.scene.objects.get_mut(*i){
                         let amount=(origin.y-pos.y)/view.scale(self.scene.camera.distance);
-                        if amount.abs()<0.0001{*obj=original.clone();}else{op.apply(obj,amount);}
+                        if amount.abs()<0.0001{*obj=original.clone();}else{obj.uv=original.uv.clone();op.apply(obj,amount);}
                     }
                 }else if transform && let Some(i) = self.selected && self.scene.objects[i].skin.is_none(){
                     let frame = self.current();
@@ -208,7 +208,7 @@ impl Studio {
                             aa: !moving,
                         },
                     );
-                    let image = ColorImage::from_gray([w, h], &self.buffer.pixels);
+                    let image = if self.buffer.rgb { ColorImage::from_rgb([w,h],&self.buffer.pixels) } else { ColorImage::from_gray([w, h], &self.buffer.pixels) };
                     if let Some(t) = &mut self.texture {
                         t.set(image, TextureOptions::LINEAR);
                     } else {

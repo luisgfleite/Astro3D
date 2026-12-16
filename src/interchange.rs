@@ -1,3 +1,4 @@
+use crate::appearance::{Material, Morph, Texture};
 use crate::{
     Object, Scene, frame_all,
     mesh::{Mesh, Shape},
@@ -55,14 +56,14 @@ pub fn apply_clip(path: &Path, scene: &mut Scene, clip: usize) -> Result<()> {
         !targets.is_empty(),
         "Abra um rig antes de aplicar a animação"
     );
-    if next.objects.iter().all(|o| o.keys.is_empty()) {
+    if next.objects.iter().all(|o| o.last_key().is_none()) {
         next.fps = source.fps;
     }
     let convert = |f: u32| (f * next.fps + source.fps / 2) / source.fps;
     next.end = convert(source.end).max(1).max(
         next.objects
             .iter()
-            .filter_map(|o| o.keys.keys().next_back().copied())
+            .filter_map(|o| o.last_key().copied())
             .max()
             .unwrap_or(1),
     );
@@ -183,7 +184,12 @@ fn parse(path: &Path, clip: usize) -> Result<Scene> {
             .unwrap_or_default()
     };
     let meta = extras(&doc.as_json().extras);
+    if let Some(style) = meta.get("astroStyle") {
+        scene.style = serde_json::from_value(style.clone())?;
+    }
+    let mut images = vec![None; doc.images().len()];
     let mut vertices = 0;
+    let mut deltas = 0usize;
     for node in doc.nodes() {
         let i = node.index();
         for child in node.children() {
@@ -223,25 +229,132 @@ fn parse(path: &Path, clip: usize) -> Result<Scene> {
         }
         let mut m = Mesh::default();
         let mut normals = true;
+        let names = extras(mesh.extras());
+        let weights = node.weights().or_else(|| mesh.weights());
+        let mut uvs = Vec::new();
+        let mut any_uv = false;
+        let mut shared = None;
         for primitive in mesh.primitives() {
             ensure!(
                 primitive.mode() == gltf::mesh::Mode::Triangles,
                 "Converta a malha em triângulos"
             );
             let read = primitive.reader(get);
-            let base = m.vertices.len() as u32;
-            m.vertices.extend(
-                read.read_positions()
-                    .context("Malha sem posições")?
-                    .map(Vec3::from),
-            );
-            let count = m.vertices.len() - base as usize;
-            vertices += count;
-            ensure!(vertices <= 4_000_000, "Limite de 4 milhões de vértices");
-            if let Some(ns) = read.read_normals() {
-                m.normals.extend(ns.map(Vec3::from));
+            let pbr = primitive.material().pbr_metallic_roughness();
+            let color = pbr.base_color_factor();
+            let texture = pbr.base_color_texture();
+            let set = texture.as_ref().map_or(0, |info| info.tex_coord());
+            let map = if let Some(info) = texture {
+                let source = info.texture().source();
+                let entry = &mut images[source.index()];
+                if entry.is_none() {
+                    let bytes = match source.source() {
+                        gltf::image::Source::View { view, .. } => {
+                            let buf = get(view.buffer()).context("Imagem sem buffer")?;
+                            buf.get(view.offset()..view.offset() + view.length())
+                                .context("Imagem incompleta")?
+                                .to_vec()
+                        }
+                        gltf::image::Source::Uri { uri, .. } => buffer_uri(parent, uri)?,
+                    };
+                    *entry = Some(Arc::new(Texture::decode(bytes)?));
+                }
+                entry.clone()
             } else {
-                normals = false;
+                None
+            };
+            let mut mat = Material {
+                first_face: m.faces.len(),
+                texture: map,
+                tint: std::array::from_fn(|i| (color[i].powf(1. / 2.2) * 255.).round() as u8),
+            };
+            let props = extras(primitive.material().extras());
+            if let Some(tint) = props.get("astroTint") {
+                mat.tint = serde_json::from_value(tint.clone())?;
+                o.tone = props["astroTone"].as_f64().unwrap_or(1.) as f32;
+            } else {
+                o.tone = 1.;
+            }
+            o.metal = pbr.metallic_factor();
+            o.materials.push(mat);
+            // Reuse vertex data when multiple draw ranges share every accessor.
+            let layout = (
+                primitive
+                    .attributes()
+                    .map(|(key, a)| (key, a.index()))
+                    .collect::<Vec<_>>(),
+                set,
+                primitive
+                    .morph_targets()
+                    .map(|t| {
+                        (
+                            t.positions().map(|a| a.index()),
+                            t.normals().map(|a| a.index()),
+                        )
+                    })
+                    .collect::<Vec<_>>(),
+            );
+            let reuse = shared.as_ref() == Some(&layout);
+            let base = if reuse { 0 } else { m.vertices.len() as u32 };
+            let count = read.read_positions().context("Malha sem posições")?.len();
+            if !reuse {
+                if base == 0 {
+                    shared = Some(layout);
+                }
+                let uv = read.read_tex_coords(set);
+                any_uv |= uv.is_some();
+                if let Some(uv) = uv {
+                    uvs.extend(uv.into_f32().map(glam::Vec2::from));
+                } else {
+                    uvs.resize(uvs.len() + count, glam::Vec2::ZERO);
+                }
+                ensure!(uvs.len() == base as usize + count, "UVs incompletos");
+                let targets = primitive.morph_targets().count();
+                deltas += targets * count;
+                ensure!(
+                    deltas <= 16_000_000 && (base == 0 || targets == o.morphs.len()),
+                    "Quantidade de morph targets incompatível"
+                );
+                if let Some(w) = weights {
+                    ensure!(w.len() == targets, "Pesos de expressão incompletos");
+                }
+                for (index, (pos, normal, _)) in read.read_morph_targets().enumerate() {
+                    if base == 0 {
+                        o.morphs.push(Morph {
+                            name: names["targetNames"][index]
+                                .as_str()
+                                .map(str::to_owned)
+                                .unwrap_or_else(|| format!("Morph {}", index + 1)),
+                            positions: Arc::default(),
+                            normals: normal.as_ref().map(|_| Arc::default()),
+                            weight: weights.map_or(0., |w| w[index]),
+                        });
+                    }
+                    let target = &mut o.morphs[index];
+                    let positions = Arc::make_mut(&mut target.positions);
+                    if let Some(p) = pos {
+                        positions.extend(p.map(Vec3::from));
+                    } else {
+                        positions.resize(positions.len() + count, Vec3::ZERO);
+                    }
+                    if let (Some(ns), Some(d)) = (normal, &mut target.normals) {
+                        Arc::make_mut(d).extend(ns.map(Vec3::from));
+                    } else {
+                        target.normals = None;
+                    }
+                }
+                m.vertices.extend(
+                    read.read_positions()
+                        .context("Malha sem posições")?
+                        .map(Vec3::from),
+                );
+                vertices += count;
+                ensure!(vertices <= 4_000_000, "Limite de 4 milhões de vértices");
+                if let Some(ns) = read.read_normals() {
+                    m.normals.extend(ns.map(Vec3::from));
+                } else {
+                    normals = false;
+                }
             }
             let indices: Vec<u32> = if primitive.indices().is_some() {
                 read.read_indices()
@@ -262,7 +375,7 @@ fn parse(path: &Path, clip: usize) -> Result<Scene> {
                     .iter()
                     .map(|a| [a[0] + base, a[1] + base, a[2] + base]),
             );
-            if node.skin().is_some() {
+            if !reuse && node.skin().is_some() {
                 ensure!(
                     read.read_joints(1).is_none() && read.read_weights(1).is_none(),
                     "Limite o rig a quatro influências por vértice antes de importar"
@@ -290,6 +403,9 @@ fn parse(path: &Path, clip: usize) -> Result<Scene> {
                     "Pesos incompletos"
                 );
             }
+        }
+        if any_uv {
+            o.uv = Some(Arc::new(uvs));
         }
         if !normals {
             m.normals();
@@ -325,7 +441,34 @@ fn parse(path: &Path, clip: usize) -> Result<Scene> {
                     (Kind::Scale, v.map(|x| Vec3::from(x).extend(0.)).collect())
                 }
                 ReadOutputs::Rotations(v) => (Kind::Rotate, v.into_f32().map(Vec4::from).collect()),
-                _ => bail!("Animação de morph targets não suportada"),
+                ReadOutputs::MorphTargetWeights(v) => {
+                    let node = channel.target().node().index();
+                    let count = scene.objects[node].morphs.len();
+                    let mode = channel.sampler().interpolation();
+                    let stride = if mode == Interpolation::CubicSpline {
+                        3
+                    } else {
+                        1
+                    };
+                    let raw = v.into_f32().collect::<Vec<_>>();
+                    ensure!(
+                        count > 0
+                            && raw.len() == times.len() * count * stride
+                            && raw.len() <= 6_000_000,
+                        "Canal de expressão inválido"
+                    );
+                    for i in 0..count {
+                        let values = raw.chunks_exact(count).map(|v| Vec4::splat(v[i])).collect();
+                        tracks.push(Track {
+                            node,
+                            times: times.clone(),
+                            kind: Kind::Weight(i),
+                            values,
+                            mode,
+                        });
+                    }
+                    continue;
+                }
             };
             let mode = channel.sampler().interpolation();
             ensure!(
@@ -376,8 +519,15 @@ fn parse(path: &Path, clip: usize) -> Result<Scene> {
             let o = &mut scene.objects[track.node];
             for f in 0..=scene.end {
                 let v = track.sample(f as f32 / fps as f32);
+                if let Kind::Weight(i) = track.kind {
+                    o.morph_keys
+                        .entry(f)
+                        .or_insert_with(|| vec![0.; o.morphs.len()])[i] = v.x;
+                    continue;
+                }
                 let p = o.keys.entry(f).or_insert(o.pose);
                 match track.kind {
+                    Kind::Weight(_) => unreachable!(),
                     Kind::Move => p.position = v.truncate(),
                     Kind::Scale => p.scale = v.truncate(),
                     Kind::Rotate => p.rotation = Pose::angles(Quat::from_array(v.to_array())),
@@ -395,6 +545,7 @@ fn parse(path: &Path, clip: usize) -> Result<Scene> {
     Ok(scene)
 }
 enum Kind {
+    Weight(usize),
     Move,
     Scale,
     Rotate,

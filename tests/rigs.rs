@@ -65,6 +65,48 @@ fn vertex(s: &Scene, f: f32) -> Vec3 {
     s.geometry(i, &s.worlds(f)).0.vertices[0]
 }
 #[test]
+fn animated_expression_and_texture_round_trip_on_a_skin() -> Result<()> {
+    use astro3d::appearance::{Material, Texture};
+    let mut scene = bending();
+    scene.style.cel = true;
+    scene.style.outlines = true;
+    let o = &mut scene.objects[1];
+    let mut target = (**o.mesh.as_ref().unwrap()).clone();
+    target.vertices[0].y += 0.5;
+    o.add_morph("Smile".into(), &target)?;
+    target.vertices[2].z += 0.75;
+    o.add_morph("Blink".into(), &target)?;
+    o.key_weights(24, vec![1., 0.5]);
+    let mut bytes = std::io::Cursor::new(Vec::new());
+    image::RgbImage::from_pixel(2, 2, image::Rgb([225, 11, 39]))
+        .write_to(&mut bytes, image::ImageFormat::Png)?;
+    o.materials.push(Material {
+        texture: Some(Arc::new(Texture::decode(bytes.into_inner())?)),
+        ..Default::default()
+    });
+    let tmp = tempfile::tempdir()?;
+    let world = scene.worlds(12.);
+    let v = scene.geometry_at(1, &world, 12.).0.vertices[0];
+    assert!(!v.abs_diff_eq(vertex(&scene, 12.), 1e-4));
+    for ext in ["astro", "glb", "gltf"] {
+        let path = tmp.path().join(format!("skin.{ext}"));
+        if ext == "astro" {
+            scene.save(&path)?
+        } else {
+            interchange::write(&scene, &path)?
+        }
+        let result = interchange::open(&path, 0)?;
+        let mesh = &result.objects[1];
+        assert_eq!(scene.style, result.style);
+        assert_eq!(mesh.morphs[1].name, "Blink");
+        assert_eq!(mesh.materials, scene.objects[1].materials);
+        assert!(result.geometry_at(1, &result.worlds(12.), 12.).0.vertices[0].abs_diff_eq(v, 1e-4));
+        assert_eq!(mesh.weights_at(12.), vec![0.5, 0.25]);
+    }
+    Ok(())
+}
+
+#[test]
 fn weighted_joint_round_trip() -> Result<()> {
     let s = bending();
     let dir = tempfile::tempdir()?;

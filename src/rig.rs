@@ -54,7 +54,7 @@ impl Scene {
                 parent = self.objects[i].parent;
                 depth += 1;
             }
-            keys += o.keys.len();
+            keys += o.keys.len() + o.morph_keys.len();
             ensure!(keys <= 2_000_000, "Limite de 2 milhões de poses");
             if let Some(s) = &o.skin {
                 let n = s.joints.len();
@@ -114,11 +114,16 @@ impl Scene {
     }
 
     pub fn geometry(&self, i: usize, worlds: &[Mat4]) -> (Mesh, Mat4) {
+        self.geometry_at(i, worlds, 0.)
+    }
+    pub fn geometry_at(&self, i: usize, worlds: &[Mat4], frame: f32) -> (Mesh, Mat4) {
         let o = &self.objects[i];
+        let base = Mesh::generate(o);
+        let m = o.morphed(&base, frame).unwrap_or(base);
         if let Some(s) = &o.skin {
-            (s.deform(o.mesh.as_ref().unwrap(), worlds), Mat4::IDENTITY)
+            (s.deform(&m, worlds), Mat4::IDENTITY)
         } else {
-            (Mesh::generate(o), worlds[i])
+            (m, worlds[i])
         }
     }
 
@@ -148,6 +153,7 @@ impl Scene {
         let offset = self.objects.len();
         let mut next = self.clone();
         if offset == 0 {
+            next.style = other.style;
             next.fps = other.fps;
             next.end = other.end;
         }
@@ -155,6 +161,10 @@ impl Scene {
             let convert = |f: u32| (f * next.fps + other.fps / 2) / other.fps;
             other.end = convert(other.end).max(1);
             for o in &mut other.objects {
+                o.morph_keys = std::mem::take(&mut o.morph_keys)
+                    .into_iter()
+                    .map(|(f, v)| (convert(f), v))
+                    .collect();
                 o.keys = std::mem::take(&mut o.keys)
                     .into_iter()
                     .map(|(f, p)| (convert(f), p))
